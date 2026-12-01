@@ -27,6 +27,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make corpus-lock` | Writes `corpus.lock.json` by downloading every source in `data/corpus/fda/sources.json`. Needs network |
 | `make corpus-fetch` | Downloads the locked FDA documents into `CORPUS_DIR`, default `build/corpus/fda`, and checks every sha256. Needs network |
 | `make corpus-export` | Chunks `CORPUS_DIR` into `build/fda-chunks.jsonl` with no database or embeddings, and fails if a document is quarantined or yields no chunks |
+| `make corpus-verify` | Fails if `build/fda-chunks.jsonl` differs from the committed `data/corpus/fda/chunks.jsonl`, and prints the export gzipped and base64-encoded so it can be committed. The `corpus` workflow runs it after every export |
 | `make up`, `make down` | Starts or stops Postgres and Phoenix. `make up` needs `.env` |
 | `make help` | Lists every target |
 | `uv run quorum migrate` | Applies the database migrations to `QUORUM_DATABASE_URL`. A second run changes nothing |
