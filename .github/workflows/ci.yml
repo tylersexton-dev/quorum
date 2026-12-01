@@ -76,6 +76,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - if: ${{ !cancelled() }}
+        run: make images
+      - if: ${{ !cancelled() }}
         run: make semgrep
       - if: ${{ !cancelled() }}
         run: make gitleaks

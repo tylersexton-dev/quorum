@@ -6,7 +6,7 @@ MAKEFLAGS += --no-builtin-rules
 RUN := uv run --locked
 ZIZMOR_FLAGS ?= --offline
 
-.PHONY: help setup lint format typecheck test integration audit zizmor semgrep gitleaks security build scan ci up down
+.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan ci up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,6 +41,9 @@ audit: ## Audit the locked dependencies for known vulnerabilities
 zizmor: ## Audit the GitHub workflows and Dependabot config with zizmor
 	$(RUN) zizmor $(ZIZMOR_FLAGS) .github/
 
+images: ## Check that every image pinned in docker-compose.yml resolves in its registry
+	docker compose --profile tools config --images | sort -u | xargs -n1 docker buildx imagetools inspect --raw >/dev/null
+
 semgrep: ## Scan the code with semgrep and write build/semgrep.sarif
 	@mkdir -p build
 	docker compose --profile tools run --rm semgrep
@@ -48,7 +51,7 @@ semgrep: ## Scan the code with semgrep and write build/semgrep.sarif
 gitleaks: ## Scan the full git history for secrets
 	docker compose --profile tools run --rm gitleaks
 
-security: audit zizmor semgrep gitleaks ## Run every security scan
+security: audit zizmor images semgrep gitleaks ## Run every security scan
 
 HARDENED := --read-only --cap-drop ALL --security-opt no-new-privileges
 
