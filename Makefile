@@ -5,7 +5,7 @@ MAKEFLAGS += --no-builtin-rules
 
 RUN := uv run --locked
 
-.PHONY: help lint format typecheck test integration audit build up down
+.PHONY: help lint format typecheck test integration audit semgrep gitleaks build up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -32,6 +32,13 @@ audit: ## Audit the locked dependencies for known vulnerabilities
 	uv export --frozen --quiet --no-emit-project --output-file build/requirements.txt
 	$(RUN) pip-audit --strict --require-hashes --disable-pip --progress-spinner off \
 		--requirement build/requirements.txt
+
+semgrep: ## Scan the code with semgrep and write build/semgrep.sarif
+	@mkdir -p build
+	docker compose --profile tools run --rm semgrep
+
+gitleaks: ## Scan the full git history for secrets
+	docker compose --profile tools run --rm gitleaks
 
 HARDENED := --read-only --cap-drop ALL --security-opt no-new-privileges
 

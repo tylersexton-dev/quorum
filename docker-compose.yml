@@ -21,5 +21,30 @@ services:
       - 127.0.0.1:6006:6006
       - 127.0.0.1:4317:4317
 
+  semgrep:
+    image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    profiles: [tools]
+    working_dir: /src
+    volumes:
+      - .:/src:ro
+      - ./build:/out
+    command:
+      - semgrep
+      - scan
+      - --config=p/python
+      - --config=p/security-audit
+      - --config=p/secrets
+      - --metrics=off
+      - --error
+      - --sarif-output=/out/semgrep.sarif
+
+  gitleaks:
+    image: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    profiles: [tools]
+    network_mode: none
+    volumes:
+      - .:/repo:ro
+    command: [git, /repo, --redact, --verbose, --no-banner]
+
 volumes:
   postgres-data:
