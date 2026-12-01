@@ -26,14 +26,15 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make help` | Lists every target |
 | `uv run quorum migrate` | Applies the database migrations to `QUORUM_DATABASE_URL`. A second run changes nothing |
 | `uv run quorum ingest PATH --access-level LEVEL` | Ingests a directory. `manifest.json` in it overrides the level per file |
+| `uv run quorum search QUERY --clearance LEVEL` | Searches the index as a caller with that clearance. `--mode dense\|lexical\|hybrid`, `--rerank` and `--limit N` are optional |
 | `uv run quorum models lock`, `uv run quorum models fetch` | Writes `models.lock.json`, or downloads the locked model revisions into `QUORUM_MODEL_DIR` and checks every hash. Neither runs in a sandbox that cannot reach Hugging Face |
 
 ## Rules
 
 - Before you open a PR, run the `make` targets that cover your change. With Docker available, run `make ci`.
-- Keep database code in `src/quorum/db.py`, `rag/store.py` and `rag/ingest.py` thin, and put decisions in pure modules. The unit coverage gate omits those three files, and the integration tests prove them.
+- Keep database code in `src/quorum/db.py`, `rag/store.py`, `rag/ingest.py` and `rag/retrieve.py` thin, and put decisions in pure modules (`fuse`, `rerank`, `context`). The unit coverage gate omits those four files, and the integration tests prove them.
 - Leave `data/fixtures/poisoned-*` as they are. They hold hostile text and invisible characters on purpose, and a formatter or an editor that strips them breaks the quarantine tests.
-- Tests use `tests/support/` for the hash embedder and the scripted hub. Never import them from `src`.
+- Tests use `tests/support/` for the hash embedder, the overlap reranker, the hit builder and the scripted hub. Never import them from `src`.
 - Add any new command as a `make` target. CI and the local pre-commit hooks call targets and never inline commands. The gitleaks hook is the one exception, because it scans staged changes.
 - When you add a gate, add a break for it to `scripts/prove-gates.sh`.
 - Pin a new action with `scripts/pin-action.sh <owner/repo> <tag>`, and paste the `uses:` line it prints.

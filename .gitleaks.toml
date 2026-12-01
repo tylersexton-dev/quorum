@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "sha256 digests of the pinned model and dataset files"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^models\.lock\.json$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{64}$''']

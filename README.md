@@ -6,7 +6,7 @@ Quorum answers questions over a regulated-document corpus with one planner, para
 
 ## Status
 
-Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core. The database and the ingest lane are in: the schema, a read-only `quorum_reader` role with row-level security on `access_level`, and `quorum ingest`, which sanitizes, screens, chunks, embeds and stores documents. Retrieval and the eval come next. The package has four commands: `quorum --version`, `quorum migrate`, `quorum ingest` and `quorum models`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
+Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core. The database, the ingest lane and retrieval are in: the schema, a read-only `quorum_reader` role with row-level security on `access_level`, `quorum ingest`, which sanitizes, screens, chunks, embeds and stores documents, and `quorum search`, which returns the best chunks a caller is cleared to see. The retrieval eval comes next. The package has five commands: `quorum --version`, `quorum migrate`, `quorum ingest`, `quorum search` and `quorum models`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
 
 ## Quickstart
 
@@ -54,11 +54,20 @@ uv run quorum ingest data/fixtures --access-level restricted
 
 `--access-level` is the level for files that the directory's `manifest.json` does not list, so an unlisted file defaults to the level you choose. `data/fixtures/` holds eight clean documents and four deliberately poisoned ones on a made-up drug label. A run prints `ingest: ingested 8, skipped 0, quarantined 4`, and a second run prints `ingest: ingested 0, skipped 12, quarantined 0`. Quarantined documents are recorded in the `quarantine` table with the rules that fired and are never indexed. The repository has no `models.lock.json` yet, and `quorum models fetch` says so until you create one. The poisoned fixtures hold invisible characters on purpose, so do not reformat them.
 
+Search the fixtures as a caller with a clearance, after the ingest above:
+
+```sh
+uv run quorum search "how many serious angioedema reports" --clearance public
+uv run quorum search "how many serious angioedema reports" --clearance restricted --rerank
+```
+
+Each line is `rank`, chunk id, score and title, separated by tabs. At `public` the adverse event summary never appears, because row-level security hides it from the reader role before any ranking happens. At `restricted` it ranks first. `--mode dense|lexical|hybrid` picks the retriever (hybrid is the default and fuses the two with reciprocal rank fusion), `--rerank` re-orders the fused candidates with the cross-encoder, and `--limit` caps the lines. `--clearance` is required on purpose. A search whose embedder name or dimensions differ from the index fails with a one-line `EmbedderMismatch` error instead of comparing unlike vectors.
+
 To run the integration tests without Docker, point `QUORUM_TEST_DATABASE_URL` at any Postgres superuser URL that has pgvector. Each run creates a `quorum_test_*` database there and drops it afterwards. When the variable is unset, `make integration` starts the compose image in Testcontainers.
 
 ## Repository layout
 
-The tree shows the repository after the ingest lane of Phase 1. `git ls-files` lists every tracked file.
+The tree shows the repository after the retrieval core of Phase 1. `git ls-files` lists every tracked file.
 
 ```text
 quorum/
@@ -81,7 +90,7 @@ quorum/
 │   └── prove-gates.sh            breaks each local gate and checks that it fails
 ├── src/quorum/
 │   ├── __init__.py
-│   ├── cli.py                    quorum --version and quorum migrate
+│   ├── cli.py                    the quorum command and its subcommands
 │   ├── config.py                 Settings, the only reader of QUORUM_ variables
 │   ├── db.py                     connect, migrate and the clearance-scoped reader
 │   ├── errors.py                 QuorumError, the base of expected failures
@@ -89,7 +98,9 @@ quorum/
 │   ├── migrations/0001_init.sql  schema, quorum_reader role and row-level security
 │   └── rag/
 │       ├── chunk.py              heading-tree split and capped, overlapping packs
+│       ├── context.py            deduped, budgeted, escaped evidence blocks
 │       ├── embed.py              Embedder protocol and the fastembed adapter
+│       ├── fuse.py               reciprocal rank fusion
 │       ├── ingest.py             one transaction per document, quarantine and skip
 │       ├── injection.py          HeuristicDetector, a weighted rule table
 │       ├── load.py               md, txt, html and pdf, confined to one directory
@@ -97,6 +108,8 @@ quorum/
 │       ├── models_lock.py        revision and sha256 lock, verified fetch
 │       ├── prepare.py            sanitize, screen, chunk, and decide what to store
 │       ├── registry.py           local model names to Hugging Face repos
+│       ├── rerank.py             Reranker protocol, fastembed cross-encoder, no-op
+│       ├── retrieve.py           Retriever: dense, lexical and hybrid through db.reader
 │       ├── sanitize.py           NFKC, invisible characters, comments, hidden HTML
 │       ├── store.py              writes as the owner role, builds the HNSW index
 │       └── types.py              AccessLevel, Trust, ids and the chunk shapes
@@ -108,7 +121,7 @@ quorum/
 │   │   ├── test_ingest_cli.py    quorum ingest end to end
 │   │   ├── test_migrations.py    idempotence, checksums and atomicity
 │   │   └── test_postgres.py
-│   ├── support/                  compose image, hash embedder, fixtures path, scripted hub
+│   ├── support/                  compose image, hash embedder, overlap reranker, hit builder, fixtures path, scripted hub
 │   └── unit/
 │       ├── rag/                  one test module per rag module, with Hypothesis properties
 │       ├── test_cli.py

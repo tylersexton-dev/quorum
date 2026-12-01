@@ -1,16 +1,19 @@
 import os
 import subprocess
 import sysconfig
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from support.hits import make_hit
 from support.hub import ScriptedHub
 
-from quorum.cli import Services, main
+from quorum.cli import Services, format_hit, main
 from quorum.rag.registry import HubArtifact
 
 QUORUM = Path(sysconfig.get_path("scripts")) / "quorum"
+USAGE_ERROR = 2
 UNREACHABLE_DATABASE = "postgresql://postgres@127.0.0.1:1/none"
 
 
@@ -112,3 +115,37 @@ def test_models_fetch_stops_when_a_downloaded_file_differs_from_the_lock(
     assert code == 1
     assert "sha256 does not match the lock" in capsys.readouterr().err
     assert not (tmp_path / "weights" / "bge-small-en-v1.5").exists()
+
+
+def test_search_needs_a_clearance() -> None:
+    result = run_quorum("search", "storage")
+
+    assert result.returncode == USAGE_ERROR
+    assert "--clearance" in result.stderr
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "many"])
+def test_search_refuses_a_limit_below_one(limit: str) -> None:
+    result = run_quorum("search", "storage", "--clearance", "public", "--limit", limit)
+
+    assert result.returncode == USAGE_ERROR
+    assert "--limit" in result.stderr
+
+
+def test_search_against_an_unreachable_database_fails_on_one_line() -> None:
+    result = run_quorum(
+        "search", "storage", "--clearance", "public", "--mode", "lexical",
+        QUORUM_DATABASE_URL=UNREACHABLE_DATABASE,
+        QUORUM_MODEL_DIR="/nonexistent",
+    )  # fmt: skip
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert len(result.stderr.splitlines()) == 1
+    assert result.stderr.startswith("quorum: ")
+
+
+def test_a_hit_prints_as_rank_chunk_id_score_and_title() -> None:
+    hit = make_hit(2, title="Storage")
+
+    assert format_hit(1, replace(hit, score=0.5)) == f"1\t{hit.chunk.id}\t0.5000\tStorage"

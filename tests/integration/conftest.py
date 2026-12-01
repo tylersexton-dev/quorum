@@ -8,9 +8,15 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from support.compose import compose_postgres_image
+from support.embedders import HashEmbedder
+from support.fixtures import FIXTURES
 from testcontainers.community.postgres import PostgresContainer
 
 from quorum import db
+from quorum.rag.chunk import ChunkPolicy
+from quorum.rag.ingest import Pipeline, ingest_directory
+from quorum.rag.injection import HeuristicDetector
+from quorum.rag.types import AccessLevel
 
 
 @pytest.fixture(scope="session")
@@ -51,3 +57,13 @@ def migrated_database_url(scratch_database_url: str) -> str:
     with psycopg.connect(scratch_database_url) as conn:
         db.migrate(conn)
     return scratch_database_url
+
+
+@pytest.fixture(scope="session")
+def fixtures_database_url(server_url: str) -> Iterator[str]:
+    with temporary_database(server_url) as url, psycopg.connect(url) as conn:
+        db.migrate(conn)
+        conn.commit()
+        pipeline = Pipeline(HashEmbedder(), HeuristicDetector(), ChunkPolicy(512, 64))
+        ingest_directory(conn, FIXTURES, AccessLevel.RESTRICTED, pipeline)
+        yield url

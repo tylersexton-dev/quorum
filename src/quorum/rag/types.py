@@ -62,5 +62,6 @@ class Chunk:
 @dataclass(frozen=True, slots=True)
 class Hit:
     chunk: Chunk
+    title: str
     score: float
     stage: Literal["dense", "lexical", "fused", "reranked"]
