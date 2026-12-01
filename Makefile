@@ -4,8 +4,9 @@ SHELL := bash
 MAKEFLAGS += --no-builtin-rules
 
 RUN := uv run --locked
+ZIZMOR_FLAGS ?= --offline
 
-.PHONY: help lint format typecheck test integration audit semgrep gitleaks build up down
+.PHONY: help lint format typecheck test integration audit zizmor semgrep gitleaks security build ci up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -33,6 +34,9 @@ audit: ## Audit the locked dependencies for known vulnerabilities
 	$(RUN) pip-audit --strict --require-hashes --disable-pip --progress-spinner off \
 		--requirement build/requirements.txt
 
+zizmor: ## Audit the GitHub workflows and Dependabot config with zizmor
+	$(RUN) zizmor $(ZIZMOR_FLAGS) .github/
+
 semgrep: ## Scan the code with semgrep and write build/semgrep.sarif
 	@mkdir -p build
 	docker compose --profile tools run --rm semgrep
@@ -40,12 +44,16 @@ semgrep: ## Scan the code with semgrep and write build/semgrep.sarif
 gitleaks: ## Scan the full git history for secrets
 	docker compose --profile tools run --rm gitleaks
 
+security: audit zizmor semgrep gitleaks ## Run every security scan
+
 HARDENED := --read-only --cap-drop ALL --security-opt no-new-privileges
 
 build: ## Build quorum:ci and smoke-test it read-only, without capabilities, as non-root
 	docker build -t quorum:ci .
 	docker run --rm $(HARDENED) quorum:ci --version
 	docker run --rm $(HARDENED) --entrypoint id quorum:ci -u | grep -vx 0
+
+ci: lint typecheck test integration security build ## Run every check that CI runs
 
 up: ## Start postgres and phoenix
 	@test -f .env || { echo 'make up: .env is missing. Copy .env.example to .env and set POSTGRES_PASSWORD.' >&2; exit 1; }
