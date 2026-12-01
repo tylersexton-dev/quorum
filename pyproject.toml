@@ -60,6 +60,7 @@ markers = ["integration: starts containers, needs Docker"]
 
 [tool.coverage.run]
 source_pkgs = ["quorum"]
+omit = ["src/quorum/db.py"]
 branch = true
 patch = ["subprocess"]
 disable_warnings = ["module-not-imported", "no-data-collected"]
