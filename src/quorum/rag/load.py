@@ -8,6 +8,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from quorum.errors import QuorumError
+from quorum.rag.line_numbers import strip_line_numbers
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MARKDOWN_TITLE = re.compile(r"^#[ \t]+(?P<title>.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
@@ -76,7 +77,7 @@ def read_pdf(path: Path) -> tuple[str, str]:
         if reader.is_encrypted:
             message = f"{path.name}: encrypted PDFs are not supported"
             raise LoadError(message)
-        text = "\n\n".join(page.extract_text() for page in reader.pages)
+        text = strip_line_numbers("\n\n".join(page.extract_text() for page in reader.pages))
         title = (reader.metadata.title if reader.metadata else None) or ""
     except PyPdfError as error:
         message = f"{path.name}: cannot read PDF ({error})"
