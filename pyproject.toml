@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "fastembed>=0.9.1",
     "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
     "pydantic>=2.13.0",
     "pydantic-settings>=2.15.0",
     "pypdf>=7.2.0",
@@ -54,6 +55,10 @@ strict = true
 files = ["src", "tests"]
 mypy_path = "src:tests"
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
 
 [tool.pytest]
 strict = true
