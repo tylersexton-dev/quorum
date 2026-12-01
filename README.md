@@ -25,7 +25,7 @@ make setup
 make ci
 ```
 
-`make setup` installs the locked dev dependencies and the pre-commit hooks. `make ci` runs the same targets as CI: `lint`, `typecheck`, `test`, `prove`, `integration`, `security`, `build` and `scan`.
+`make setup` installs the locked dev dependencies and the pre-commit hooks. `make ci` runs the same targets as CI: `lint`, `typecheck`, `test`, `golden`, `prove`, `integration`, `security`, `build` and `scan`.
 
 Start the dev stack:
 
@@ -138,6 +138,7 @@ quorum/
 │   ├── architecture.md
 │   ├── plan.md
 │   └── threat-model.md
+├── evals/datasets/               FDA golden set: drafts ledger, dev, frozen test and its hash
 ├── evals/results/                JSON reports written by quorum eval
 ├── scripts/
 │   ├── pin-action.sh             prints the SHA-pinned uses: line for an action tag
@@ -150,6 +151,7 @@ quorum/
 │   ├── errors.py                 QuorumError, the base of expected failures
 │   ├── evals/
 │   │   ├── beir.py               BEIR loader, jsonl or parquet
+│   │   ├── golden.py             golden question model, check, split and freeze
 │   │   ├── metrics.py            Recall@k, MRR@k, nDCG@k
 │   │   ├── retrieval.py          the ablation and its report
 │   │   └── run.py                scratch database, ingest and evaluate
@@ -183,6 +185,7 @@ quorum/
 │   │   ├── test_migrations.py    idempotence, checksums and atomicity
 │   │   └── test_postgres.py
 │   ├── fixtures/beir-mini/       five-document BEIR set for the offline loader tests
+│   ├── fixtures/golden/          synthetic drafts and chunks for the golden tests and the prove break
 │   ├── support/                  compose image, hash embedder, overlap reranker, hit builder, fixtures path, scripted hub, scripted fetcher, PDF builder
 │   └── unit/
 │       ├── evals/                metrics, loader and report tests

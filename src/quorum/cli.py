@@ -4,6 +4,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from fractions import Fraction
 from pathlib import Path
 from typing import TextIO
 
@@ -12,6 +13,7 @@ import psycopg
 from quorum import __version__, db
 from quorum.config import load_chunk_settings, load_model_settings, load_settings
 from quorum.errors import QuorumError
+from quorum.evals import golden
 from quorum.evals.retrieval import write_report
 from quorum.evals.run import Dataset, Models, Provenance, run_eval
 from quorum.rag.chunk import ChunkPolicy
@@ -113,6 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     retrieval.add_argument(
         "--commit", default=UNKNOWN_COMMIT, help="short sha to put in the report"
     )
+    add_golden(evaluations)
     models = commands.add_parser("models", help="fetch or lock the local model weights")
     actions = models.add_subparsers(dest="action", required=True)
     for action, help_text in (
@@ -134,6 +137,33 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--out", type=Path, required=True, help="JSONL file to write")
     export.add_argument("--summary", type=Path, help="append the chunk-count table to this file")
     return parser
+
+
+def test_fraction(text: str) -> Fraction:
+    try:
+        value = Fraction(text)
+    except (ValueError, ZeroDivisionError) as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if not 0 < value < 1:
+        message = "must be between 0 and 1"
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
+def add_golden(evaluations: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    parser = evaluations.add_parser("golden", help="validate, split and freeze the golden set")
+    actions = parser.add_subparsers(dest="golden", required=True)
+    check = actions.add_parser("check", help="validate the drafts, dev and test files")
+    check.add_argument("--chunks", type=Path, help="chunks JSONL to find every quote in")
+    split = actions.add_parser("split", help="assign new accepted drafts to dev or test")
+    split.add_argument("--test-fraction", type=test_fraction, default=Fraction(1, 2))
+    freeze = actions.add_parser("freeze", help="write golden_test.sha256 from the test file")
+    for action in (check, split, freeze):
+        action.add_argument("--dir", type=Path, default=golden.DEFAULT_DIR)
+    for action in (split, freeze):
+        action.add_argument(
+            "--refreeze", action="store_true", help="allow the frozen test set to change"
+        )
 
 
 def say(line: str, stream: TextIO | None = None) -> None:
@@ -212,6 +242,48 @@ def run_eval_retrieval(args: argparse.Namespace, services: Services) -> int:
     return 0
 
 
+def refreeze_warning() -> None:
+    say(
+        f"WARNING: {golden.TEST} was refrozen. The held-out test set changed, "
+        "so earlier test numbers no longer compare. Say why in the PR.",
+        sys.stderr,
+    )
+
+
+def run_golden(args: argparse.Namespace) -> int:
+    files = golden.GoldenFiles(args.dir)
+    if args.golden == "split":
+        result = golden.split(files, args.test_fraction, refreeze=args.refreeze)
+        say(f"golden: {result.dev} dev, {result.test} test")
+        if result.refrozen:
+            refreeze_warning()
+        return 0
+    if args.golden == "freeze":
+        digest, replaced = golden.freeze(files, refreeze=args.refreeze)
+        say(f"golden: froze {golden.TEST} at {digest}")
+        if replaced:
+            refreeze_warning()
+        return 0
+    report = golden.check(files, args.chunks)
+    for problem in report.problems:
+        say(f"golden: {problem}", sys.stderr)
+    if report.problems:
+        say(f"golden: {len(report.problems)} problem(s)", sys.stderr)
+        return 1
+    say(
+        f"golden: ok, {report.drafts} drafts ({report.accepted} accepted, "
+        f"{report.unsplit} not split), {report.dev} dev, {report.test} test, "
+        + ("frozen" if report.frozen else "not frozen")
+    )
+    return 0
+
+
+def run_evaluation(args: argparse.Namespace, services: Services) -> int:
+    if args.evaluation == "golden":
+        return run_golden(args)
+    return run_eval_retrieval(args, services)
+
+
 def run_models(args: argparse.Namespace, services: Services) -> int:
     artifacts = registered_artifacts()
     if args.action == "lock":
@@ -265,7 +337,7 @@ def dispatch(args: argparse.Namespace, services: Services) -> int | None:
         "migrate": lambda _args, _services: run_migrate(),
         "ingest": run_ingest,
         "search": run_search,
-        "eval": run_eval_retrieval,
+        "eval": run_evaluation,
         "models": run_models,
         "corpus": run_corpus,
     }

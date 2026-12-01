@@ -11,6 +11,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make format` | Applies Ruff fixes and formatting |
 | `make typecheck` | Runs mypy in strict mode over `src` and `tests` |
 | `make test` | Runs unit tests with coverage, failing under 90 percent |
+| `make golden` | Runs `quorum eval golden check` on `evals/datasets/` with `--chunks data/corpus/fda/chunks.jsonl`, offline. Fails on an invalid question, a quote that is not in the chunks it cites, a dev or test question that is not accepted or differs from the ledger, or a test file that does not match `golden_test.sha256` |
 | `make prove` | Breaks each local gate on a copy of HEAD and fails if a break gets through |
 | `make integration` | Runs integration tests against Postgres. Set `QUORUM_TEST_DATABASE_URL` to use a running server, or it starts the compose image in Testcontainers and needs Docker |
 | `make audit` | Runs pip-audit on the locked requirements |
@@ -21,7 +22,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make security` | Runs `audit`, `zizmor`, `images`, `semgrep` and `gitleaks` |
 | `make build` | Builds the image and smoke-tests it as a non-root user on a read-only filesystem. Needs Docker |
 | `make scan` | Scans the built image with grype and fails on fixable high or critical findings. Needs Docker |
-| `make ci` | Runs `lint`, `typecheck`, `test`, `prove`, `integration`, `security`, `build` and `scan` |
+| `make ci` | Runs `lint`, `typecheck`, `test`, `golden`, `prove`, `integration`, `security`, `build` and `scan` |
 | `make eval-lock` | Writes `models.lock.json` by resolving every registered model and dataset. Needs network |
 | `make eval` | Starts Postgres on port 5432, fetches the locked weights, runs the SciFact and fixtures evals and tears down. Needs Docker and network. `EVAL_POSTGRES_PASSWORD` sets the throwaway password |
 | `make corpus-lock` | Writes `corpus.lock.json` by downloading every source in `data/corpus/fda/sources.json`. Needs network |
@@ -35,6 +36,9 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `uv run quorum search QUERY --clearance LEVEL` | Searches the index as a caller with that clearance. `--mode dense\|lexical\|hybrid`, `--rerank` and `--limit N` are optional |
 | `uv run quorum eval retrieval --dataset scifact\|fixtures` | Runs the retrieval ablation in a throwaway database and writes `evals/results/<date>-<sha>-<dataset>.json`. `--data-dir`, `--out`, `--summary` and `--commit` are optional |
 | `uv run quorum corpus lock`, `uv run quorum corpus fetch --dir DIR`, `uv run quorum corpus export --dir DIR --out FILE` | Writes `corpus.lock.json`, downloads the locked PDFs with a `manifest.json` into `DIR`, or writes one JSON line per chunk of `DIR`. `lock` and `fetch` cannot reach fda.gov from a sandbox, so they run in the `corpus` workflow |
+| `uv run quorum eval golden check` | Validates the golden set files and the frozen test hash. `--chunks FILE` also finds every quote in the chunks JSONL from `quorum corpus export`. `--dir` is optional |
+| `uv run quorum eval golden split` | Places new accepted drafts in dev or test by a hash of the id, per kind. `--test-fraction` defaults to 0.5. After a freeze, new questions go to dev and test cannot change without `--refreeze` |
+| `uv run quorum eval golden freeze` | Writes `golden_test.sha256` from a non-empty test file. Refuses to replace one without `--refreeze` |
 | `uv run quorum models lock`, `uv run quorum models fetch` | Writes `models.lock.json`, or downloads the locked model revisions into `QUORUM_MODEL_DIR` and checks every hash. Neither runs in a sandbox that cannot reach Hugging Face |
 
 ## Rules
