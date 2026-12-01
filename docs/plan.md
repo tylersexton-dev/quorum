@@ -65,7 +65,7 @@ Done means a stranger clones the repo, runs one command, and watches the system 
 
 Two lanes share one Postgres database: an offline lane writes sanitized, embedded chunks, and the query path reads them through workers that can only retrieve. The planner fans sub-questions out with LangGraph's `Send`, and everything after Gather works with whatever survived.
 
-&#91;embedded content: query path and ingest lane · 12 components\]
+See the [query path and ingest lane diagram](architecture.md#the-query-path-and-the-ingest-lane) in the architecture doc.
 
 Worker 3's failure lands in Gather as a typed result, so the synthesizer still gets every sibling's evidence and the answer names the gap instead of the run crashing.
 
