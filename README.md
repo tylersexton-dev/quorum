@@ -12,8 +12,8 @@ Quorum is in Phase 0 of the eight phases in the [plan](docs/plan.md#build-phases
 
 You need these tools:
 
-- uv 0.13.10, the exact version that `pyproject.toml` requires. uv installs Python 3.13 from `.python-version` if it is missing.
-- Docker with Compose, for `make integration`, `make semgrep`, `make gitleaks`, `make build`, `make scan` and `make up`.
+- uv 0.13.10, the version that `.tool-versions` pins. uv installs Python 3.13 from `.python-version` if it is missing.
+- Docker with Compose, for `make integration`, `make images`, `make semgrep`, `make gitleaks`, `make build`, `make scan` and `make up`.
 - GNU Make and git.
 
 Set up the repository and run every check:
@@ -25,7 +25,7 @@ make setup
 make ci
 ```
 
-`make setup` installs the locked dev dependencies and the pre-commit hooks. `make ci` runs the same targets as CI: `lint`, `typecheck`, `test`, `integration`, `security`, `build` and `scan`.
+`make setup` installs the locked dev dependencies and the pre-commit hooks. `make ci` runs the same targets as CI: `lint`, `typecheck`, `test`, `prove`, `integration`, `security`, `build` and `scan`.
 
 Start the dev stack:
 
@@ -54,25 +54,30 @@ quorum/
 │   ├── workflows/ci.yml          lint-types, test, integration, security, build
 │   └── zizmor.yml                requires a SHA pin on every action
 ├── docker/
-│   ├── pin-uv.sh                 regenerates requirements-uv.txt from pyproject.toml
+│   ├── pin-uv.sh                 regenerates requirements-uv.txt from .tool-versions
 │   └── requirements-uv.txt       hash-pinned uv for the image build
 ├── docs/
 │   ├── adr/                      ADR-0001 to ADR-0010
 │   ├── architecture.md
 │   ├── plan.md
 │   └── threat-model.md
-├── scripts/pin-action.sh         prints the SHA-pinned uses: line for an action tag
+├── scripts/
+│   ├── pin-action.sh             prints the SHA-pinned uses: line for an action tag
+│   └── prove-gates.sh            breaks each local gate and checks that it fails
 ├── src/quorum/
 │   ├── __init__.py
 │   └── cli.py                    quorum --version
 ├── tests/
 │   ├── integration/test_postgres.py
-│   └── unit/test_cli.py
+│   └── unit/
+│       ├── test_cli.py
+│       └── test_compose.py       digest pins and loopback-only ports
 ├── .dockerignore
 ├── .env.example
 ├── .gitignore
 ├── .pre-commit-config.yaml
 ├── .python-version
+├── .tool-versions                pins uv for CI and the image build
 ├── AGENTS.md
 ├── CLAUDE.md                     imports AGENTS.md
 ├── Dockerfile                    non-root runtime image
