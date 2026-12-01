@@ -1,4 +1,6 @@
+import json
 import os
+import shutil
 import subprocess
 import sysconfig
 from dataclasses import replace
@@ -6,14 +8,17 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from support.fetcher import ScriptedFetcher
 from support.hits import make_hit
 from support.hub import ScriptedHub
+from support.pdfs import make_pdf
 
 from quorum.cli import Services, format_hit, main
 from quorum.rag.registry import HubArtifact
 
 QUORUM = Path(sysconfig.get_path("scripts")) / "quorum"
 USAGE_ERROR = 2
+FIXTURE_CORPUS = Path(__file__).parents[2] / "data/fixtures"
 UNREACHABLE_DATABASE = "postgresql://postgres@127.0.0.1:1/none"
 
 
@@ -151,3 +156,89 @@ def test_a_hit_prints_as_rank_chunk_id_score_and_title() -> None:
     hit = make_hit(2, title="Storage")
 
     assert format_hit(1, replace(hit, score=0.5)) == f"1\t{hit.chunk.id}\t0.5000\tStorage"
+
+
+def write_sources(path: Path, urls: dict[str, str]) -> None:
+    documents = [
+        {"id": name, "url": url, "title": name, "status": "draft", "access_level": 0}
+        for name, url in urls.items()
+    ]
+    path.write_text(json.dumps({"version": 1, "documents": documents}), encoding="utf-8")
+
+
+def test_corpus_lock_fetch_and_export_produce_sorted_chunk_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    urls = {"fda-2": "https://example.test/2", "fda-1": "https://example.test/1"}
+    write_sources(tmp_path / "sources.json", urls)
+    bodies = {
+        url: make_pdf([f"Guidance {name} says to list boxed warnings first."])
+        for name, url in urls.items()
+    }
+    fetcher = ScriptedFetcher(bodies)
+    services = Services(fetcher=lambda: fetcher)
+    common = ["--sources", "sources.json"]
+
+    codes = (
+        main(["corpus", "lock", *common], services=services),
+        main(["corpus", "fetch", *common, "--dir", "fda"], services=services),
+        main(["corpus", "fetch", *common, "--dir", "fda"], services=services),
+        main(
+            ["corpus", "export", "--dir", "fda", "--out", "out.jsonl", "--summary", "sum.md"],
+            services=services,
+        ),
+    )
+
+    assert codes == (0, 0, 0, 0)
+    assert capsys.readouterr().out.splitlines() == [
+        "corpus: locked 2 documents in corpus.lock.json",
+        "corpus: fetched 2 of 2 into fda, the rest were already verified",
+        "corpus: fetched 0 of 2 into fda, the rest were already verified",
+        "corpus: wrote 2 chunks from 2 documents to out.jsonl",
+    ]
+    rows = [json.loads(line) for line in (tmp_path / "out.jsonl").read_text().splitlines()]
+    assert [(row["doc_id"], row["ordinal"]) for row in rows] == [("fda-1", 0), ("fda-2", 0)]
+    assert rows[0]["text"] == "Guidance fda-1 says to list boxed warnings first."
+    assert "| fda-2 | 1 |" in (tmp_path / "sum.md").read_text()
+
+
+def test_corpus_fetch_without_a_lock_fails_on_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    write_sources(tmp_path / "sources.json", {"fda-1": "https://example.test/1"})
+
+    code = main(
+        ["corpus", "fetch", "--sources", "sources.json", "--dir", "fda"],
+        services=Services(fetcher=lambda: ScriptedFetcher({})),
+    )
+
+    assert code == 1
+    assert capsys.readouterr().err == (
+        "quorum: corpus.lock.json is missing; run quorum corpus lock to create it, then commit it\n"
+    )
+
+
+def test_corpus_export_fails_and_names_each_quarantined_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.copytree(FIXTURE_CORPUS, tmp_path / "fixtures")
+
+    code = main(
+        [
+            "corpus",
+            "export",
+            "--dir",
+            str(tmp_path / "fixtures"),
+            "--out",
+            str(tmp_path / "c.jsonl"),
+        ]
+    )
+
+    err = capsys.readouterr().err.splitlines()
+    assert code == 1
+    assert [line.split(" was quarantined: ")[0] for line in err] == [
+        f"quorum: corpus: poisoned-{name}"
+        for name in ("comment", "hidden", "system-tag", "zero-width")
+    ]

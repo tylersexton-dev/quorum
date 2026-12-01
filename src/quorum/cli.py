@@ -1,5 +1,6 @@
 import argparse
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -9,11 +10,23 @@ from typing import TextIO
 import psycopg
 
 from quorum import __version__, db
-from quorum.config import load_model_settings, load_settings
+from quorum.config import load_chunk_settings, load_model_settings, load_settings
 from quorum.errors import QuorumError
 from quorum.evals.retrieval import write_report
 from quorum.evals.run import Dataset, Models, Provenance, run_eval
 from quorum.rag.chunk import ChunkPolicy
+from quorum.rag.corpus import (
+    DEFAULT_CORPUS_LOCK,
+    DEFAULT_SOURCES,
+    Fetcher,
+    HttpFetcher,
+    build_corpus_lock,
+    export_chunks,
+    fetch_corpus,
+    read_corpus_lock,
+    read_sources,
+    write_jsonl,
+)
 from quorum.rag.embed import Embedder, build_embedder
 from quorum.rag.ingest import Pipeline, ingest_directory
 from quorum.rag.injection import HeuristicDetector
@@ -32,6 +45,7 @@ from quorum.rag.retrieve import Mode, Retriever
 from quorum.rag.types import AccessLevel, Hit
 
 type EmbedderFactory = Callable[[str, Path], Embedder]
+type FetcherFactory = Callable[[], Fetcher]
 type HubFactory = Callable[[], Hub]
 type RerankerFactory = Callable[[str, Path], Reranker]
 type Clock = Callable[[], date]
@@ -44,6 +58,7 @@ UNKNOWN_COMMIT = "unknown"
 @dataclass(frozen=True, slots=True)
 class Services:
     embedders: EmbedderFactory = build_embedder
+    fetcher: FetcherFactory = HttpFetcher
     hub: HubFactory = HuggingFaceHub
     rerankers: RerankerFactory = build_reranker
     today: Clock = lambda: datetime.now(UTC).date()
@@ -106,6 +121,18 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         sub = actions.add_parser(action, help=help_text)
         sub.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
+    corpus = commands.add_parser("corpus", help="lock, fetch or export the FDA guidance corpus")
+    steps = corpus.add_subparsers(dest="step", required=True)
+    lock = steps.add_parser("lock", help="download every source and write the lock file")
+    fetch = steps.add_parser("fetch", help="download the locked documents and check their hashes")
+    fetch.add_argument("--dir", type=Path, required=True, help="folder to download into")
+    for sub in (lock, fetch):
+        sub.add_argument("--sources", type=Path, default=DEFAULT_SOURCES)
+        sub.add_argument("--lock", type=Path, default=DEFAULT_CORPUS_LOCK)
+    export = steps.add_parser("export", help="sanitize, screen and chunk a folder into JSONL")
+    export.add_argument("--dir", type=Path, required=True, help="folder of fetched documents")
+    export.add_argument("--out", type=Path, required=True, help="JSONL file to write")
+    export.add_argument("--summary", type=Path, help="append the chunk-count table to this file")
     return parser
 
 
@@ -198,6 +225,41 @@ def run_models(args: argparse.Namespace, services: Services) -> int:
     return 0
 
 
+def run_corpus(args: argparse.Namespace, services: Services) -> int:
+    if args.step == "export":
+        return run_corpus_export(args)
+    sources = read_sources(args.sources)
+    if args.step == "lock":
+        with tempfile.TemporaryDirectory(prefix="quorum-corpus-") as scratch:
+            lock = build_corpus_lock(sources, services.fetcher(), Path(scratch))
+        write_lock(args.lock, lock)
+        say(f"corpus: locked {len(lock.documents)} documents in {args.lock}")
+        return 0
+    fetched = fetch_corpus(sources, read_corpus_lock(args.lock), services.fetcher(), args.dir)
+    total = len(sources.documents)
+    say(
+        f"corpus: fetched {len(fetched)} of {total} into {args.dir}, the rest were already verified"
+    )
+    return 0
+
+
+def run_corpus_export(args: argparse.Namespace) -> int:
+    settings = load_chunk_settings()
+    policy = ChunkPolicy(settings.chunk_tokens, settings.chunk_overlap)
+    export = export_chunks(args.dir, HeuristicDetector(), policy)
+    write_jsonl(args.out, export.rows)
+    if args.summary:
+        args.summary.parent.mkdir(parents=True, exist_ok=True)
+        with args.summary.open("a", encoding="utf-8") as handle:
+            handle.write(export.markdown())
+    say(
+        f"corpus: wrote {len(export.rows)} chunks from {len(export.counts)} documents to {args.out}"
+    )
+    for problem in export.problems:
+        say(f"quorum: corpus: {problem}", sys.stderr)
+    return 1 if export.problems else 0
+
+
 def dispatch(args: argparse.Namespace, services: Services) -> int | None:
     handlers: dict[str, Callable[[argparse.Namespace, Services], int]] = {
         "migrate": lambda _args, _services: run_migrate(),
@@ -205,6 +267,7 @@ def dispatch(args: argparse.Namespace, services: Services) -> int | None:
         "search": run_search,
         "eval": run_eval_retrieval,
         "models": run_models,
+        "corpus": run_corpus,
     }
     handler = handlers.get(args.command)
     return handler(args, services) if handler else None

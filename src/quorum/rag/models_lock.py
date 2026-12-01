@@ -106,7 +106,7 @@ def read_lock(path: Path) -> Lock:
         raise LockError(message) from error
 
 
-def write_lock(path: Path, lock: Lock) -> None:
+def write_lock(path: Path, lock: BaseModel) -> None:
     text = json.dumps(lock.model_dump(), indent=2, sort_keys=True) + "\n"
     with tempfile.NamedTemporaryFile(
         "w", dir=path.parent, prefix=f".{path.name}.", delete=False, encoding="utf-8"
