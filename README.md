@@ -6,7 +6,7 @@ Quorum answers questions over a regulated-document corpus with one planner, para
 
 ## Status
 
-Quorum is in Phase 0 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 builds the guardrails before any feature: CI with blocking security checks, a dev stack, the ADRs and the threat model. The package has one command, `quorum --version`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
+Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core, and its first step is the database: the schema, a read-only `quorum_reader` role and row-level security on `access_level`. The package has two commands, `quorum --version` and `quorum migrate`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
 
 ## Quickstart
 
@@ -31,8 +31,10 @@ Start the dev stack:
 
 1. Copy the environment file with `cp .env.example .env`.
 2. Set `POSTGRES_PASSWORD` in `.env`.
-3. Run `make up`. It starts Postgres 18 with pgvector and Phoenix, with their ports on `127.0.0.1` only.
-4. Run `make down` when you are done. It stops both containers.
+3. Set `QUORUM_DATABASE_URL` in `.env` to `postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:5432/postgres`, with your password filled in.
+4. Run `make up`. It starts Postgres 18 with pgvector and Phoenix, with their ports on `127.0.0.1` only.
+5. Run `uv run quorum migrate`. It creates the schema, the `quorum_reader` role and the row-level security policies, and a second run changes nothing.
+6. Run `make down` when you are done. It stops both containers.
 
 Check the installed command:
 
@@ -42,9 +44,11 @@ uv run quorum --version
 
 It prints `quorum 0.1.0`. `make help` lists every target, and [AGENTS.md](AGENTS.md) describes each one.
 
+To run the integration tests without Docker, point `QUORUM_TEST_DATABASE_URL` at any Postgres superuser URL that has pgvector. Each run creates a `quorum_test_*` database there and drops it afterwards. When the variable is unset, `make integration` starts the compose image in Testcontainers.
+
 ## Repository layout
 
-The tree shows the repository at the end of Phase 0. `git ls-files` lists every tracked file.
+The tree shows the repository after the database step of Phase 1. `git ls-files` lists every tracked file.
 
 ```text
 quorum/
@@ -66,12 +70,26 @@ quorum/
 │   └── prove-gates.sh            breaks each local gate and checks that it fails
 ├── src/quorum/
 │   ├── __init__.py
-│   └── cli.py                    quorum --version
+│   ├── cli.py                    quorum --version and quorum migrate
+│   ├── config.py                 Settings, the only reader of QUORUM_ variables
+│   ├── db.py                     connect, migrate and the clearance-scoped reader
+│   ├── errors.py                 QuorumError, the base of expected failures
+│   ├── migration_files.py        loads migration files and checks their checksums
+│   ├── migrations/0001_init.sql  schema, quorum_reader role and row-level security
+│   └── rag/types.py              AccessLevel, Trust, ids and the chunk shapes
 ├── tests/
-│   ├── integration/test_postgres.py
+│   ├── integration/
+│   │   ├── conftest.py           a fresh database per test, local or in Testcontainers
+│   │   ├── test_access.py        access probes for the reader role
+│   │   ├── test_migrations.py    idempotence, checksums and atomicity
+│   │   └── test_postgres.py
+│   ├── support/compose.py        reads the compose Postgres image
 │   └── unit/
+│       ├── rag/test_types.py
 │       ├── test_cli.py
-│       └── test_compose.py       digest pins and loopback-only ports
+│       ├── test_compose.py       digest pins and loopback-only ports
+│       ├── test_config.py
+│       └── test_migration_files.py
 ├── .dockerignore
 ├── .env.example
 ├── .gitignore
