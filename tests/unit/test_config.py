@@ -2,7 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from quorum.config import ConfigError, Settings, load_model_settings, load_settings
+from quorum.config import (
+    ConfigError,
+    Settings,
+    load_chunk_settings,
+    load_model_settings,
+    load_settings,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -68,6 +74,14 @@ def test_model_settings_need_no_database_url(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("QUORUM_MODEL_DIR", "/srv/models")
 
     assert load_model_settings().model_dir == Path("/srv/models")
+
+
+def test_chunk_settings_need_no_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUORUM_CHUNK_TOKENS", "256")
+
+    settings = load_chunk_settings()
+
+    assert (settings.chunk_tokens, settings.chunk_overlap) == (256, 64)
 
 
 def test_every_setting_has_an_empty_entry_in_env_example() -> None:

@@ -23,17 +23,9 @@ class ModelSettings(BaseSettings):
     model_dir: Path = Path(".models")
 
 
-class Settings(ModelSettings):
-    database_url: SecretStr
-    embedder: str = "bge-small-en-v1.5"
-    reranker: str = "ms-marco-minilm-l6"
+class ChunkSettings(ModelSettings):
     chunk_tokens: int = 512
     chunk_overlap: int = 64
-    dense_k: int = 50
-    lexical_k: int = 50
-    rrf_k: int = 60
-    top_n: int = 8
-    context_tokens: int = 3000
 
     @model_validator(mode="after")
     def overlap_fits_inside_a_chunk(self) -> Self:
@@ -43,12 +35,27 @@ class Settings(ModelSettings):
         return self
 
 
+class Settings(ChunkSettings):
+    database_url: SecretStr
+    embedder: str = "bge-small-en-v1.5"
+    reranker: str = "ms-marco-minilm-l6"
+    dense_k: int = 50
+    lexical_k: int = 50
+    rrf_k: int = 60
+    top_n: int = 8
+    context_tokens: int = 3000
+
+
 def load_settings() -> Settings:
     return load(Settings)
 
 
 def load_model_settings() -> ModelSettings:
     return load(ModelSettings)
+
+
+def load_chunk_settings() -> ChunkSettings:
+    return load(ChunkSettings)
 
 
 def load[T: BaseSettings](settings_type: type[T]) -> T:
