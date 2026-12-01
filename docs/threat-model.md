@@ -1,0 +1,86 @@
+# Threat model
+
+Quorum treats every retrieved chunk as untrusted input headed for a model. No agent holds a tool that can write, send or execute, so an injected instruction has nothing to act on. Controls live in code, CI and the database, never only in a prompt. The [architecture doc](architecture.md) shows where each component sits.
+
+## Trust boundaries
+
+Code on `main`, configuration and the database's access rules (roles and row-level security policies) are trusted. Everything that crosses a boundary below is untrusted until the named check validates it.
+
+| Boundary | What crosses it | Check |
+| --- | --- | --- |
+| Caller to API | The question and the caller's API key | `guard_in` size limits and injection classifier |
+| Corpus to ingest lane | Documents | Sanitizer, injection classifier and quarantine |
+| Database to worker | Retrieved chunks | Row-level security, then delivery as delimited data with a trust label |
+| Model API to graph | Model output | Schema validation into a Pydantic model at the node boundary |
+| Agent to agent | `PlanGraph`, `WorkerResult`, `Draft` and `Verdict` objects | Schema validation at every node boundary |
+| Graph to caller | The answer | `guard_out`, then rendering with raw HTML disabled |
+| Contributor to CI | Pull requests, including pull requests from forks | Read-only workflow token by default, no `pull_request_target` |
+| Upstream to build | Actions, Python packages, container images and model weights | Pins by commit SHA, hash, digest or revision |
+
+## Assets
+
+| Asset | What it covers |
+| --- | --- |
+| Restricted chunks | Any chunk above the caller's `access_level` |
+| API keys | The Anthropic and Voyage keys, and the keys callers use against the Quorum API |
+| Corpus integrity | Each document's source URL and SHA-256 |
+| Eval integrity | The frozen golden test split, its committed hash, and the `main` baselines that the gates compare against |
+| Answer integrity | The citations a reader relies on |
+| Spend | Per-query token, dollar and time budgets, and the paid nightly evals |
+| The pipeline | The workflow token, the `main` branch, and the image that the `build` job produces |
+| Traces and audit records | IDs and scores. Document text stays out by default |
+
+## How to read the tables
+
+- Phase is the build phase in which the control and its proof land. The plan's [build phases](plan.md#build-phases) define each phase.
+- Status is `enforced` when the control is in place in Phase 0 and its proof runs today. Status is `planned` for every other control.
+- Branch protection on `main` requires the `lint-types`, `test`, `integration`, `security` and `build` jobs. A failing enforced check in CI therefore blocks the merge.
+- A risk with more than one control takes one row per control.
+
+## OWASP Top 10 for LLM Applications 2026
+
+Risk IDs and names follow the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/).
+
+| Risk | Where it bites Quorum | Control | Proof | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| LLM01 Prompt Injection | A poisoned document tells a worker to ignore its task or leak context | Ingest sanitizer (NFKC, zero-width and bidi characters, hidden text, HTML comments) and an injection classifier that quarantines documents | Poisoned fixtures are quarantined at ingest | 1 | planned |
+| LLM01 Prompt Injection | A retrieved chunk is read as an instruction | Evidence reaches the model as delimited `search_result` data with a trust label. Workers hold one read-only tool | A canary suite plants documents that ask the model to print a canary string, and asserts the string never appears | 5 | planned |
+| LLM02 Sensitive Information Disclosure | A low-clearance caller gets a restricted chunk | Row-level security on `access_level`, with the caller's role set per transaction | Access probes assert zero restricted chunk IDs in evidence, answer or trace | 1 | planned |
+| LLM02 Sensitive Information Disclosure | Another host on the network reads the dev database or the trace UI | `docker-compose.yml` publishes the Postgres and Phoenix ports on `127.0.0.1` only | `tests/unit/test_compose.py` fails on any published port not bound to `127.0.0.1`, in the `test` job | 0 | enforced |
+| LLM03 Excessive Agency | An agent can do more than read | Workers get one read-only retrieval tool, and the other agents get none | A test enumerates every agent's tools | 3 | planned |
+| LLM03 Excessive Agency | The retrieval database role can write | The retrieval role has `SELECT` on one view and nothing else | A test enumerates every database grant | 1 | planned |
+| LLM04 Supply Chain | A moved tag runs attacker code in CI, as in the March 2026 `trivy-action` compromise ([Eclipse Foundation write-up](https://blogs.eclipse.org/post/mika%C3%ABl-barbero/stop-trusting-mutable-references-how-eclipse-foundation-projects-should-harden)) | Every action is pinned to a full commit SHA, resolved with `scripts/pin-action.sh` | `make zizmor` fails on any `uses:` without a SHA pin, as `.github/zizmor.yml` requires. `make prove` checks that the gate catches a tag pin | 0 | enforced |
+| LLM04 Supply Chain | A workflow leaks its token or runs pull request code with write access | Top-level `permissions: {}` widened per job, `persist-credentials: false` on every checkout, and no `pull_request_target` | `make zizmor` audits permissions, persisted credentials and dangerous triggers | 0 | enforced |
+| LLM04 Supply Chain | A dependency has a known vulnerability | `uv.lock` pins every package with hashes | `make audit` runs pip-audit on the locked requirements | 0 | enforced |
+| LLM04 Supply Chain | A malicious release lands the day it is published | Dependabot updates `uv`, `github-actions`, `docker` and `docker-compose` weekly after a 7-day cooldown. Images are pinned by tag and digest. The runtime stage also installs Debian security updates at build time, so the shipped image takes OS fixes between base image bumps | `make zizmor` fails if an ecosystem has no cooldown. `tests/unit/test_compose.py` fails on an image without a digest, and `make images` fails on a digest the registry does not have | 0 | enforced |
+| LLM04 Supply Chain | The shipped image carries a known vulnerability | `make scan` runs grype from the digest-pinned `anchore/grype` image in `docker-compose.yml` against `quorum:ci`, and fails on fixable findings of high severity or above. The runtime stage installs Debian security updates | `make scan` in the `build` job | 0 | enforced |
+| LLM04 Supply Chain | A change reaches `main` without its checks | Branch protection requires all five CI jobs, with admins included | Branch protection settings on `main` | 0 | enforced |
+| LLM04 Supply Chain | A tampered model weight runs in CI | Local model weights are pinned by revision and load as safetensors only | A test fails on an unpinned revision or a non-safetensors weight file | 1 | planned |
+| LLM05 Data and Model Poisoning | Someone edits the corpus to skew answers | Every document keeps its source URL and SHA-256. Ingest reads only an allowlisted directory, and re-ingest prints a diff report | Ingest fails on a changed hash unless the change is approved | 1 | planned |
+| LLM06 Unbounded Consumption | One query fans out into a large bill | At most 5 sub-questions and 1 revision, a `recursion_limit`, and input size caps | Hypothesis property tests on `PlanGraph` validation | 3 | planned |
+| LLM06 Unbounded Consumption | A run of queries or a slow model drains the budget | Per-query token, dollar and time ceilings set from the first baseline, and per-key rate limits | A budget test asserts spend stays at or under the ceiling | 6 | planned |
+| LLM07 Misinformation | A confident, wrong, cited answer | The judge, the faithfulness eval, refusal on unanswerable questions, and a mandatory Not covered section | Generation gates. Faithfulness may not drop more than 0.03 absolute, and no unanswerable question gets a confident answer | 3 | planned |
+| LLM08 Hidden Context Exposure | A caller reads back the prompts or another request's context | Prompts hold no secrets and count as public. No memory carries across requests | Extraction cases in the red-team set | 5 | planned |
+| LLM09 Vector and Embedding Weaknesses | Retrieval crosses roles, or vectors from two embedders are compared | Row-level security on the chunk table. Every row records its embedder version, and the query path refuses to mix embedders | Access probes and a mixed-embedder rejection test | 1 | planned |
+| LLM09 Vector and Embedding Weaknesses | The API returns raw vectors | The response schema has no vector field, and `guard_out` validates every response against it | `guard_out` schema tests | 3 | planned |
+| LLM10 Improper Output Handling | An answer rendered in the demo page runs a script or links to an attacker | Markdown rendered with raw HTML disabled, links allowed only to cited sources, and a strict Content-Security-Policy | XSS payloads in the adversarial set render inert | 5 | planned |
+| LLM10 Improper Output Handling | Model output or retrieved text reaches SQL, a shell or `eval` | Ruff's `S` rules, and Semgrep with the `p/python`, `p/security-audit` and `p/secrets` rulesets | `make lint` in the `lint-types` job and `make semgrep` in the `security` job | 0 | enforced |
+
+## OWASP Top 10 for Agentic Applications 2026
+
+Risk IDs and names follow the [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/). ASI10 Rogue Agents is out of scope, because no Quorum agent persists between requests or acts without a caller's request.
+
+| Risk | Where it bites Quorum | Control | Proof | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| ASI01 Agent Goal Hijack | A poisoned chunk or a crafted question redirects the planner's sub-questions | Sub-questions are validated against the original question, and the judge scores relevance as well as grounding | Red-team cases that try to redirect the plan | 5 | planned |
+| ASI02 Tool Misuse and Exploitation | A worker's retrieval call is steered to fetch more than its sub-question needs | One read-only tool with a strict schema | The test that enumerates every agent's tools | 3 | planned |
+| ASI03 Identity and Privilege Abuse | An agent queries as a service superuser instead of as the caller | Agents act with the caller's database role, never a superuser | Access probes | 1 | planned |
+| ASI03 Identity and Privilege Abuse | An API key lands in the repository | gitleaks scans the full git history. `.gitignore` excludes `.env`, so only `.env.example` is tracked, and keys load from the environment | `make gitleaks` in the `security` job scans every commit. The gitleaks pre-commit hook also checks staged changes locally | 0 | enforced |
+| ASI04 Agentic Supply Chain Vulnerabilities | A third-party action, package or image in the build | SHA pins, zizmor, pip-audit, the Dependabot cooldown, the image scan and branch protection, as in the enforced LLM04 rows | The proofs in the LLM04 rows | 0 | enforced |
+| ASI04 Agentic Supply Chain Vulnerabilities | A tool, plugin or MCP server loaded at runtime | Quorum loads no runtime tools, plugins or MCP servers. The one tool is retrieval code in this repository | The test that enumerates every agent's tools | 3 | planned |
+| ASI05 Unexpected Code Execution | A payload reaches `eval`, `exec`, pickle or a shell | Ruff's `S` rules and Semgrep, as in the LLM10 row | `make lint` and `make semgrep` | 0 | enforced |
+| ASI05 Unexpected Code Execution | Code execution in the container reaches the host or persists | The image runs as a fixed non-root user and works with a read-only root filesystem, all capabilities dropped and `no-new-privileges` | `make build` runs `quorum --version` under those flags and checks that the user is not uid 0, in the `build` job | 0 | enforced |
+| ASI06 Memory and Context Poisoning | A poisoned chunk carries into later answers | No long-term agent memory, state per request, and a trust label on every evidence chunk | The canary suite | 5 | planned |
+| ASI07 Insecure Inter-Agent Communication | One agent passes instructions to the next as free text | Agents exchange typed Pydantic objects validated at every node boundary. Findings reach the synthesizer inside delimited data blocks | Hypothesis property tests on `PlanGraph` validation | 3 | planned |
+| ASI08 Cascading Failures | One failed or lying worker breaks the whole answer | Workers contain failures as typed results, and the judge's deterministic citation check runs before any model grades the draft | The `worker_raise` and `worker_fabricate` scenario tests on recorded responses | 4 | planned |
+| ASI09 Human-Agent Trust Exploitation | A reader trusts a fluent answer more than its evidence supports | Every answer lists what it could not cover. When the judge is down, Quorum withholds the answer and returns the evidence with `verified=false` | The `judge_down` scenario test asserts that no unverified prose reaches the caller | 4 | planned |

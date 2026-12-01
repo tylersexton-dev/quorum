@@ -1,0 +1,78 @@
+.DEFAULT_GOAL := help
+SHELL := bash
+.SHELLFLAGS := -euo pipefail -c
+MAKEFLAGS += --no-builtin-rules
+
+RUN := uv run --locked
+ZIZMOR_FLAGS ?= --offline
+
+.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down
+
+help: ## List the targets
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+setup: ## Install the locked toolchain and the git hooks
+	uv sync --locked
+	$(RUN) pre-commit install
+
+lint: ## Check lint rules and formatting
+	$(RUN) ruff check
+	$(RUN) ruff format --check
+
+format: ## Fix lint findings and format the code
+	$(RUN) ruff check --fix
+	$(RUN) ruff format
+
+typecheck: ## Type-check src and tests with mypy in strict mode
+	$(RUN) mypy
+
+test: ## Run the unit tests with coverage
+	$(RUN) pytest --cov
+
+integration: ## Run the integration tests against real containers
+	$(RUN) pytest -m integration
+
+audit: ## Audit the locked dependencies for known vulnerabilities
+	@mkdir -p build
+	uv export --frozen --quiet --no-emit-project --output-file build/requirements.txt
+	$(RUN) pip-audit --strict --require-hashes --disable-pip --progress-spinner off \
+		--requirement build/requirements.txt
+
+zizmor: ## Audit the GitHub workflows and Dependabot config with zizmor
+	$(RUN) zizmor $(ZIZMOR_FLAGS) .github/
+
+images: ## Check that every image pinned in docker-compose.yml resolves in its registry
+	docker compose --profile tools config --images | sort -u | xargs -n1 docker buildx imagetools inspect --raw >/dev/null
+
+semgrep: ## Scan the code with semgrep and write build/semgrep.sarif
+	@mkdir -p build
+	docker compose --profile tools run --rm semgrep
+
+gitleaks: ## Scan the full git history for secrets
+	docker compose --profile tools run --rm gitleaks
+
+security: audit zizmor images semgrep gitleaks ## Run every security scan
+
+HARDENED := --read-only --cap-drop ALL --security-opt no-new-privileges
+
+build: ## Build quorum:ci and smoke-test it read-only, without capabilities, as non-root
+	docker build -t quorum:ci .
+	docker run --rm $(HARDENED) quorum:ci --version
+	docker run --rm $(HARDENED) --entrypoint id quorum:ci -u | grep -vx 0
+
+scan: ## Scan quorum:ci with grype and fail on fixable high or critical findings
+	@mkdir -p build
+	docker save quorum:ci --output build/quorum.tar
+	docker compose --profile tools run --rm grype
+
+prove: ## Break each local gate on a copy of HEAD and fail if any break gets through
+	scripts/prove-gates.sh
+
+ci: lint typecheck test prove integration security build scan ## Run every check that CI runs
+
+up: ## Start postgres and phoenix
+	@test -f .env || { echo 'make up: .env is missing. Copy .env.example to .env and set POSTGRES_PASSWORD.' >&2; exit 1; }
+	docker compose up --detach --wait
+
+down: ## Stop postgres and phoenix
+	docker compose down

@@ -1,0 +1,63 @@
+[project]
+name = "quorum"
+version = "0.1.0"
+description = "RAG over a regulated corpus with a planner, parallel workers and a judge."
+license = "MIT"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+quorum = "quorum.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
+    "pre-commit>=4.7.0",
+    "psycopg[binary]>=3.3.9",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pyyaml>=6.0.4",
+    "ruff>=0.17.6",
+    "testcontainers>=4.15.0",
+    "types-pyyaml>=6.0.12.20261122",
+    "zizmor>=1.33.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.10"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["COM812", "CPY", "D"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["INP001", "S101", "S603"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest]
+strict = true
+addopts = ["-ra", "--import-mode=importlib", "-m", "not integration"]
+testpaths = ["tests"]
+markers = ["integration: starts containers, needs Docker"]
+
+[tool.coverage.run]
+source_pkgs = ["quorum"]
+branch = true
+patch = ["subprocess"]
+disable_warnings = ["module-not-imported", "no-data-collected"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true

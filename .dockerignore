@@ -1,0 +1,5 @@
+*
+!docker/requirements-uv.txt
+!pyproject.toml
+!src/
+!uv.lock
