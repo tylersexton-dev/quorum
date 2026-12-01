@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "documents": [
+    {
+      "id": "fda-1001",
+      "url": "https://example.invalid/fda-1001",
+      "title": "Synthetic final widget guidance",
+      "status": "final",
+      "access_level": 0
+    },
+    {
+      "id": "fda-1002",
+      "url": "https://example.invalid/fda-1002",
+      "title": "Synthetic draft gadget guidance",
+      "status": "draft",
+      "access_level": 0
+    }
+  ]
+}
