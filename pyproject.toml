@@ -6,6 +6,7 @@ license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
     "fastembed>=0.9.1",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.9",
     "pyarrow>=26.0.1",
     "pydantic>=2.13.0",

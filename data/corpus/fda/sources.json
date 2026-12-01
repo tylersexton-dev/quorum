@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "documents": [
+    {
+      "id": "fda-72139",
+      "url": "https://www.fda.gov/media/72139/download",
+      "title": "Adverse Reactions Section of Labeling for Human Prescription Drug and Biological Products — Content and Format",
+      "status": "final",
+      "access_level": 0
+    },
+    {
+      "id": "fda-71866",
+      "url": "https://www.fda.gov/media/71866/download",
+      "title": "Warnings and Precautions, Contraindications, and Boxed Warning Sections of Labeling — Content and Format",
+      "status": "final",
+      "access_level": 0
+    },
+    {
+      "id": "fda-71836",
+      "url": "https://www.fda.gov/media/71836/download",
+      "title": "Labeling for Human Prescription Drug and Biological Products – Implementing the PLR Content and Format Requirements",
+      "status": "final",
+      "access_level": 0
+    },
+    {
+      "id": "fda-72142",
+      "url": "https://www.fda.gov/media/72142/download",
+      "title": "Dosage and Administration Section of Labeling — Content and Format",
+      "status": "draft",
+      "access_level": 0
+    },
+    {
+      "id": "fda-86734",
+      "url": "https://www.fda.gov/media/86734/download",
+      "title": "Patient Counseling Information Section of Labeling — Content and Format",
+      "status": "final",
+      "access_level": 0
+    },
+    {
+      "id": "fda-116594",
+      "url": "https://www.fda.gov/media/116594/download",
+      "title": "Safety Labeling Changes — Implementation of Section 505(o)(4) of the FD&C Act",
+      "status": "final",
+      "access_level": 0
+    },
+    {
+      "id": "fda-188793",
+      "url": "https://www.fda.gov/media/188793/download",
+      "title": "Safety Labeling Changes — Implementation of Section 505(o)(4) of the FD&C Act",
+      "status": "draft",
+      "access_level": 0
+    },
+    {
+      "id": "fda-70768",
+      "url": "https://www.fda.gov/media/70768/download",
+      "title": "Brief Summary and Adequate Directions for Use: Disclosing Risk Information in Consumer-Directed Print Advertisements and Promotional Labeling",
+      "status": "draft",
+      "access_level": 0
+    },
+    {
+      "id": "fda-76269",
+      "url": "https://www.fda.gov/media/76269/download",
+      "title": "Presenting Risk Information in Prescription Drug and Medical Device Promotion",
+      "status": "draft",
+      "access_level": 0
+    },
+    {
+      "id": "fda-88674",
+      "url": "https://www.fda.gov/media/88674/download",
+      "title": "Distributing Scientific and Medical Publications on Risk Information for Approved Prescription Drugs and Biological Products",
+      "status": "draft",
+      "access_level": 0
+    },
+    {
+      "id": "fda-73593",
+      "url": "https://www.fda.gov/media/73593/download",
+      "title": "Postmarketing Safety Reporting for Human Drug and Biological Products Including Vaccines",
+      "status": "draft",
+      "access_level": 0
+    },
+    {
+      "id": "fda-85520",
+      "url": "https://www.fda.gov/media/85520/download",
+      "title": "Providing Postmarketing Periodic Safety Reports in the ICH E2C(R2) Format (PBRER)",
+      "status": "final",
+      "access_level": 0
+    }
+  ]
+}

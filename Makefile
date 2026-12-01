@@ -8,11 +8,15 @@ ZIZMOR_FLAGS ?= --offline
 EVAL_RESULTS ?= evals/results
 EVAL_SUMMARY ?= build/eval-summary.md
 EVAL_PROJECT := quorum-eval
+CORPUS_DIR ?= build/corpus/fda
+CORPUS_CHUNKS ?= build/fda-chunks.jsonl
+CORPUS_SUMMARY ?= build/corpus-summary.md
+CORPUS_COMMITTED := data/corpus/fda/chunks.jsonl
 
-.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock
+.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock corpus-lock corpus-fetch corpus-export corpus-verify
 
 help: ## List the targets
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 setup: ## Install the locked toolchain and the git hooks
 	uv sync --locked
@@ -96,3 +100,26 @@ eval: ## Run the retrieval eval on SciFact and the fixtures with the real models
 		$(RUN) quorum eval retrieval --dataset "$$dataset" --out $(EVAL_RESULTS) \
 			--summary $(EVAL_SUMMARY) --commit "$$commit"; \
 	done
+
+corpus-lock: ## Download every FDA source and write corpus.lock.json. Needs network
+	$(RUN) quorum corpus lock
+
+corpus-fetch: ## Download the locked FDA documents into CORPUS_DIR and check every sha256. Needs network
+	$(RUN) quorum corpus fetch --dir $(CORPUS_DIR)
+
+corpus-export: ## Chunk CORPUS_DIR into build/fda-chunks.jsonl with no database or embeddings
+	@mkdir -p build
+	@rm -f $(CORPUS_SUMMARY)
+	$(RUN) quorum corpus export --dir $(CORPUS_DIR) --out $(CORPUS_CHUNKS) --summary $(CORPUS_SUMMARY)
+
+corpus-verify: ## Fail if the fresh export differs from data/corpus/fda/chunks.jsonl, and print the export gzipped and base64-encoded to commit
+	@if cmp -s $(CORPUS_CHUNKS) $(CORPUS_COMMITTED); then \
+		echo "corpus-verify: $(CORPUS_COMMITTED) matches the fresh export"; \
+	else \
+		echo "corpus-verify: $(CORPUS_COMMITTED) is missing or differs from the fresh export" >&2; \
+		echo "Decode the block below with: base64 -d | gunzip > $(CORPUS_COMMITTED)" >&2; \
+		echo "----- BEGIN CHUNKS ($$(sha256sum < $(CORPUS_CHUNKS) | cut -c1-64)) -----"; \
+		gzip -9 --no-name --stdout $(CORPUS_CHUNKS) | base64 --wrap=76; \
+		echo "----- END CHUNKS -----"; \
+		exit 1; \
+	fi

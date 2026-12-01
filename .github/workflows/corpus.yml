@@ -1,0 +1,83 @@
+name: corpus
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - data/corpus/**
+      - corpus.lock.json
+      - src/quorum/rag/**
+      - .github/workflows/corpus.yml
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version-file: .tool-versions
+      - name: Create the corpus lock
+        if: ${{ hashFiles('corpus.lock.json') == '' }}
+        run: |
+          make corpus-lock
+          cat corpus.lock.json
+          {
+            echo '## corpus.lock.json is missing'
+            echo
+            echo 'Commit this file to the repository root, then run the workflow again.'
+            echo
+            echo '```json'
+            cat corpus.lock.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo '::error title=corpus.lock.json is missing::Commit the lock printed in this log and in the step summary, then run the workflow again.'
+          exit 1
+      - name: Restore the locked PDFs
+        id: pdfs
+        if: ${{ hashFiles('corpus.lock.json') != '' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/corpus/fda
+          key: fda-pdfs-${{ hashFiles('corpus.lock.json') }}
+      - name: Fetch the locked PDFs
+        if: ${{ hashFiles('corpus.lock.json') != '' }}
+        run: make corpus-fetch
+      - name: Save the locked PDFs
+        if: ${{ hashFiles('corpus.lock.json') != '' && steps.pdfs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/corpus/fda
+          key: fda-pdfs-${{ hashFiles('corpus.lock.json') }}
+      - name: Chunk the corpus
+        if: ${{ hashFiles('corpus.lock.json') != '' }}
+        run: make corpus-export
+      - name: Compare with the committed chunks
+        if: ${{ hashFiles('corpus.lock.json') != '' }}
+        run: make corpus-verify
+      - name: Publish the chunk counts
+        if: ${{ !cancelled() && hashFiles('build/corpus-summary.md') != '' }}
+        run: |
+          {
+            echo '## FDA corpus chunks'
+            echo
+            cat build/corpus-summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('build/fda-chunks.jsonl') != '' }}
+        with:
+          name: fda-chunks
+          path: build/fda-chunks.jsonl
+          if-no-files-found: error
+          retention-days: 14

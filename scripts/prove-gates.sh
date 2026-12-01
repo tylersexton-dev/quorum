@@ -42,6 +42,7 @@ path.write_text(text)
 breaks zizmor "an action pinned to a tag" .github/workflows/ci.yml '@[0-9a-f]{40} # (\S+)$' '@\1'
 breaks zizmor "a pull_request_target trigger" .github/workflows/ci.yml '^  pull_request:$' '  pull_request_target:'
 breaks zizmor "a Dependabot ecosystem with no cooldown" .github/dependabot.yml '^    cooldown:\n      default-days: 7\n' ''
+breaks zizmor "an artifact upload after a checkout that keeps credentials" .github/workflows/corpus.yml '^        with:\n          persist-credentials: false\n' ''
 breaks lint "a call to eval" src/quorum/cli.py '\Z' '\n\ndef run(code: str) -> object:\n    return eval(code)\n'
 breaks typecheck "main returning a str" src/quorum/cli.py '^    return 0$' '    return "0"'
 breaks test "a wrong --version string" src/quorum/cli.py '%\(prog\)s \{__version__\}' '%(prog)s v{__version__}'

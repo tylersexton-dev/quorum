@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from support.pdfs import make_pdf
 
 from quorum.rag.load import MAX_FILE_BYTES, LoadError, SourceFormat, is_loadable, load_file
 
@@ -136,3 +137,13 @@ def test_a_symlink_inside_the_root_is_followed(root: Path) -> None:
     (root / "alias.txt").symlink_to(root / "real.txt")
 
     assert load_file(root / "alias.txt", root).source_uri == "corpus/real.txt"
+
+
+def test_pdf_margin_line_numbers_do_not_reach_the_text(root: Path) -> None:
+    lines = [f"{number} Recommendation sentence {number % 7}x." for number in range(40, 80)]
+    (root / "draft.pdf").write_bytes(make_pdf(lines))
+
+    doc = load_file(root / "draft.pdf", root)
+
+    assert "Recommendation sentence" in doc.text
+    assert not any(f"{number} Recommendation" in doc.text for number in range(40, 80))
