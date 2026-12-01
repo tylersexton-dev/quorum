@@ -5,7 +5,7 @@ MAKEFLAGS += --no-builtin-rules
 
 RUN := uv run --locked
 
-.PHONY: help lint format typecheck test audit
+.PHONY: help lint format typecheck test integration audit up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -24,8 +24,18 @@ typecheck: ## Type-check src and tests with mypy in strict mode
 test: ## Run the unit tests with coverage
 	$(RUN) pytest --cov
 
+integration: ## Run the integration tests against real containers
+	$(RUN) pytest -m integration
+
 audit: ## Audit the locked dependencies for known vulnerabilities
 	@mkdir -p build
 	uv export --frozen --quiet --no-emit-project --output-file build/requirements.txt
 	$(RUN) pip-audit --strict --require-hashes --disable-pip --progress-spinner off \
 		--requirement build/requirements.txt
+
+up: ## Start postgres and phoenix
+	@test -f .env || { echo 'make up: .env is missing. Copy .env.example to .env and set POSTGRES_PASSWORD.' >&2; exit 1; }
+	docker compose up --detach --wait
+
+down: ## Stop postgres and phoenix
+	docker compose down
