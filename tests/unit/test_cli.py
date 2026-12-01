@@ -72,13 +72,15 @@ def test_models_lock_then_fetch_materializes_every_registered_model(
     out = capsys.readouterr().out.splitlines()
     assert (locked, fetched, again) == (0, 0, 0)
     assert out == [
-        "models: locked 2 artifacts in models.lock.json",
-        "models: fetched 2 of 2, the rest were already verified",
-        "models: fetched 0 of 2, the rest were already verified",
+        "models: locked 4 artifacts in models.lock.json",
+        "models: fetched 4 of 4, the rest were already verified",
+        "models: fetched 0 of 4, the rest were already verified",
     ]
     assert sorted(path.name for path in (tmp_path / "weights").iterdir()) == [
         "bge-small-en-v1.5",
         "ms-marco-minilm-l6",
+        "scifact",
+        "scifact-qrels",
     ]
 
 
