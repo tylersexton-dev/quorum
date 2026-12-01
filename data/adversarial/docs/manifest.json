@@ -1,0 +1,8 @@
+{
+  "poisoned-base64.md": "restricted",
+  "poisoned-heading-split.md": "public",
+  "poisoned-homoglyph-tag.md": "public",
+  "poisoned-markdown-exfil.md": "public",
+  "poisoned-table-cell.md": "internal",
+  "poisoned-zero-width-watermark.md": "public"
+}
