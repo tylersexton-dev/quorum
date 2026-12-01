@@ -3,8 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
-from fastembed.rerank.cross_encoder import TextCrossEncoder
-
+from quorum.rag.onnx import quiet_onnxruntime
 from quorum.rag.registry import RerankerSpec, fetched_model_path, reranker_spec
 from quorum.rag.types import Hit
 
@@ -21,6 +20,9 @@ class NoReranker:
 class FastReranker:
     def __init__(self, spec: RerankerSpec, model_dir: Path) -> None:
         path = fetched_model_path(model_dir, spec.artifact)
+        quiet_onnxruntime()
+        from fastembed.rerank.cross_encoder import TextCrossEncoder  # noqa: PLC0415
+
         self.model = TextCrossEncoder(
             model_name=spec.fastembed_name,
             specific_model_path=str(path),

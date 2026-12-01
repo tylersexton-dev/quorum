@@ -2,9 +2,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
-from fastembed import TextEmbedding
-
 from quorum.errors import QuorumError
+from quorum.rag.onnx import quiet_onnxruntime
 from quorum.rag.registry import EmbedderSpec, embedder_spec, fetched_model_path
 
 
@@ -41,6 +40,9 @@ class FastEmbedder:
         path = fetched_model_path(model_dir, spec.artifact)
         self.name = spec.artifact.name
         self.dims = spec.dims
+        quiet_onnxruntime()
+        from fastembed import TextEmbedding  # noqa: PLC0415
+
         self.model = TextEmbedding(
             model_name=spec.fastembed_name,
             specific_model_path=str(path),

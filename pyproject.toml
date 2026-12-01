@@ -57,7 +57,7 @@ mypy_path = "src:tests"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*"]
+module = ["onnxruntime", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
 
 [tool.pytest]
