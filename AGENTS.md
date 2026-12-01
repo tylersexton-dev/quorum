@@ -1,0 +1,35 @@
+# AGENTS.md
+
+Rules for coding agents in this repository, in Cursor and Claude Code. The design lives in [docs/architecture.md](docs/architecture.md), the decisions in [docs/adr/](docs/adr/), and the security controls in [docs/threat-model.md](docs/threat-model.md).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `make setup` | Installs the locked dev dependencies and the pre-commit hooks |
+| `make lint` | Runs `ruff check` and `ruff format --check` |
+| `make format` | Applies Ruff fixes and formatting |
+| `make typecheck` | Runs mypy in strict mode over `src` and `tests` |
+| `make test` | Runs unit tests with coverage, failing under 90 percent |
+| `make integration` | Runs integration tests against Postgres in Testcontainers. Needs Docker |
+| `make audit` | Runs pip-audit on the locked requirements |
+| `make zizmor` | Audits the workflows in `.github/` |
+| `make semgrep` | Runs Semgrep in a container. Needs Docker |
+| `make gitleaks` | Scans the full git history for secrets in a container. Needs Docker |
+| `make security` | Runs `audit`, `zizmor`, `semgrep` and `gitleaks` |
+| `make build` | Builds the image and smoke-tests it as a non-root user on a read-only filesystem. Needs Docker |
+| `make ci` | Runs `lint`, `typecheck`, `test`, `integration`, `security` and `build` |
+| `make up`, `make down` | Starts or stops Postgres and Phoenix. `make up` needs `.env` |
+| `make help` | Lists every target |
+
+## Rules
+
+- Before you open a PR, run the `make` targets that cover your change. With Docker available, run `make ci`.
+- Add any new command as a `make` target. CI and pre-commit call targets and never inline commands.
+- Pin a new action with `scripts/pin-action.sh <owner/repo> <tag>`, and paste the `uses:` line it prints.
+- Refresh pre-commit pins with `uv run pre-commit autoupdate --freeze`, so every `rev` is a commit SHA.
+- Pin images by tag and digest, and only in `docker-compose.yml` or the `Dockerfile`.
+- Never commit secrets. Put local values in `.env`, which git ignores, and add each new variable to `.env.example` with an empty value.
+- Title commits and PRs `type(scope): subject`, following Conventional Commits.
+- Give the PR body these `##` headings in this order, and drop any that would be empty: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`. Keep the body under 40 lines.
+- Run non-trivial work through pstack's `/poteto-mode`. In Claude Code, the command is `/pstack:poteto-mode`.
