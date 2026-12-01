@@ -97,12 +97,23 @@ def read_qrels(path: Path) -> dict[str, dict[str, int]]:
     return qrels
 
 
-def load_beir(root: Path, qrels: Path | None = None) -> BeirDataset:
-    corpus = tuple(BeirDocument(r.id, r.title, r.text) for r in read_records(root, "corpus"))
+@dataclass(frozen=True, slots=True)
+class Judgments:
+    queries: dict[str, str]
+    qrels: dict[str, dict[str, int]]
+
+
+def load_judgments(root: Path, qrels: Path | None = None) -> Judgments:
     queries = {record.id: record.text for record in read_records(root, "queries")}
     judged = read_qrels(qrels or root / "qrels" / "test.tsv")
     missing = sorted(set(judged) - set(queries))
     if missing:
         message = f"qrels name queries that are not in queries: {', '.join(missing[:3])}"
         raise BeirError(message)
-    return BeirDataset(corpus, queries, judged)
+    return Judgments(queries, judged)
+
+
+def load_beir(root: Path, qrels: Path | None = None) -> BeirDataset:
+    corpus = tuple(BeirDocument(r.id, r.title, r.text) for r in read_records(root, "corpus"))
+    judgments = load_judgments(root, qrels)
+    return BeirDataset(corpus, judgments.queries, judgments.qrels)
