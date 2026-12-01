@@ -85,16 +85,20 @@ make eval        # starts Postgres on port 5432, fetches the locked weights, run
 
 The unit and integration tests run the same eval code on the hash embedder and a word-overlap reranker, which prove the plumbing and say nothing about quality. Only the workflow's numbers measure the real models.
 
+Results from [eval run 46583994586](https://github.com/tylersexton-dev/quorum/actions/runs/46583994586) at commit `40f00dd`, with `bge-small-en-v1.5` and `ms-marco-MiniLM-L-6-v2`. SciFact: 300 queries over 5,183 documents (5,859 chunks, 0 quarantined). Fixtures: 12 queries over 8 documents (4 quarantined).
+
 | Dataset | Config | Recall@5 | Recall@10 | Recall@50 | MRR@10 | nDCG@10 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| scifact | dense | pending | pending | pending | pending | pending |
-| scifact | lexical | pending | pending | pending | pending | pending |
-| scifact | hybrid | pending | pending | pending | pending | pending |
-| scifact | hybrid + rerank | pending | pending | pending | pending | pending |
-| fixtures | dense | pending | pending | pending | pending | pending |
-| fixtures | lexical | pending | pending | pending | pending | pending |
-| fixtures | hybrid | pending | pending | pending | pending | pending |
-| fixtures | hybrid + rerank | pending | pending | pending | pending | pending |
+| scifact | dense | 0.760 | 0.835 | 0.928 | 0.674 | 0.709 |
+| scifact | lexical | 0.417 | 0.500 | 0.713 | 0.299 | 0.343 |
+| scifact | hybrid | 0.655 | 0.763 | 0.930 | 0.563 | 0.605 |
+| scifact | hybrid + rerank | 0.754 | 0.831 | 0.930 | 0.668 | 0.702 |
+| fixtures | dense | 1.000 | 1.000 | 1.000 | 1.000 | 0.965 |
+| fixtures | lexical | 1.000 | 1.000 | 1.000 | 0.917 | 0.910 |
+| fixtures | hybrid | 1.000 | 1.000 | 1.000 | 1.000 | 0.965 |
+| fixtures | hybrid + rerank | 1.000 | 1.000 | 1.000 | 1.000 | 0.977 |
+
+Dense alone is the best SciFact config here, and hybrid is worse than dense. The lexical leg is Postgres `ts_rank_cd` over an any-word query, a weak stand-in for BM25, and equal-weight fusion lets it drag dense down. Re-ranking recovers most of the gap. The fixtures are too small to separate the configs. Phase 2 revisits the lexical leg (ADR-0002 names ParadeDB BM25 as the option) and fusion weights, and adds the Voyage models when a key exists. Each number is from one run.
 
 ## Repository layout
 
