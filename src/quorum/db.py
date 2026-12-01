@@ -1,13 +1,22 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import psycopg
+from psycopg.pq import TransactionStatus
 
 from quorum.config import Settings
+from quorum.errors import QuorumError
 from quorum.migration_files import Migration, load_migrations, pending_migrations
+from quorum.rag.types import AccessLevel
 
 MIGRATION_LOCK_KEY = 7_262_026
 
 type Connection = psycopg.Connection[Any]
+
+
+class ConnectionBusyError(QuorumError):
+    pass
 
 
 def connect(settings: Settings) -> Connection:
@@ -32,3 +41,15 @@ def migrate(conn: Connection) -> list[Migration]:
                 (migration.version, migration.checksum),
             )
     return pending
+
+
+@contextmanager
+def reader(conn: Connection, clearance: AccessLevel) -> Iterator[Connection]:
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        message = "reader needs a connection with no open transaction"
+        raise ConnectionBusyError(message)
+    level = AccessLevel(clearance)
+    with conn.transaction():
+        conn.execute("set local role quorum_reader")
+        conn.execute("select set_config('quorum.clearance', %s, true)", (str(int(level)),))
+        yield conn
