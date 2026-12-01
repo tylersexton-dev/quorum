@@ -43,11 +43,15 @@ def migrate(conn: Connection) -> list[Migration]:
     return pending
 
 
+def require_idle(conn: Connection) -> None:
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        message = "this needs a connection with no open transaction"
+        raise ConnectionBusyError(message)
+
+
 @contextmanager
 def reader(conn: Connection, clearance: AccessLevel) -> Iterator[Connection]:
-    if conn.info.transaction_status != TransactionStatus.IDLE:
-        message = "reader needs a connection with no open transaction"
-        raise ConnectionBusyError(message)
+    require_idle(conn)
     level = AccessLevel(clearance)
     with conn.transaction():
         conn.execute("set local role quorum_reader")
