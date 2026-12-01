@@ -5,9 +5,11 @@ description = "RAG over a regulated corpus with a planner, parallel workers and 
 license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
+    "fastembed>=0.9.1",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.13.0",
     "pydantic-settings>=2.15.0",
+    "pypdf>=7.2.0",
 ]
 
 [project.scripts]
@@ -15,6 +17,7 @@ quorum = "quorum.cli:main"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.27",
     "mypy>=2.4.1",
     "pip-audit>=2.10.1",
     "pre-commit>=4.7.0",
