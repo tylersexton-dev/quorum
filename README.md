@@ -100,6 +100,20 @@ Results from [eval run 46583994586](https://github.com/tylersexton-dev/quorum/ac
 
 Dense alone is the best SciFact config here, and hybrid is worse than dense. The lexical leg is Postgres `ts_rank_cd` over an any-word query, a weak stand-in for BM25, and equal-weight fusion lets it drag dense down. Re-ranking recovers most of the gap. The fixtures are too small to separate the configs. Phase 2 revisits the lexical leg (ADR-0002 names ParadeDB BM25 as the option) and fusion weights, and adds the Voyage models when a key exists. Each number is from one run.
 
+## FDA corpus
+
+`data/corpus/fda/sources.json` lists twelve FDA guidances on labeling, risk communication and postmarketing safety, each with its fda.gov URL, status and access level. `corpus.lock.json` pins the sha256 and size of each PDF, so the golden set in Phase 2 is drafted from chunk text that every later run reproduces exactly.
+
+```sh
+make corpus-lock     # once, then commit corpus.lock.json
+make corpus-fetch    # downloads into build/corpus/fda, checks every sha256, writes manifest.json
+make corpus-export   # writes build/fda-chunks.jsonl, one line per chunk
+```
+
+Each line of `build/fda-chunks.jsonl` holds `doc_id` (the source id, such as `fda-71836`), `chunk_id`, `ordinal`, `section_path`, `text` and `token_count`, sorted by `doc_id` and `ordinal`. Export runs the same sanitizer, injection screen and chunker as `quorum ingest`, with no database and no embeddings, and fails if a document is quarantined or yields no chunks. The `chunk_id` matches what `quorum ingest build/corpus/fda` stores. `quorum corpus fetch` refuses a lock whose ids or URLs differ from `sources.json` and asks for a relock.
+
+fda.gov is not reachable from every sandbox, so the `corpus` workflow does the network half. It runs on `workflow_dispatch` and on pull requests that touch `data/corpus/`, `corpus.lock.json`, `src/quorum/rag/` or the workflow. When `corpus.lock.json` is missing, it writes the lock, prints it to the log and the step summary, and fails until you commit it. Otherwise it fetches and exports, adds the chunk count of each document to the step summary, and uploads `build/fda-chunks.jsonl` as the `fda-chunks` artifact for 14 days.
+
 ## Repository layout
 
 The tree shows the repository after the retrieval core of Phase 1. `git ls-files` lists every tracked file.
@@ -110,11 +124,13 @@ quorum/
 ├── .github/
 │   ├── dependabot.yml            weekly updates after a 7-day cooldown
 │   ├── workflows/ci.yml          lint-types, test, integration, security, build
+│   ├── workflows/corpus.yml      fetches and chunks the locked FDA corpus
 │   ├── workflows/eval.yml        retrieval eval with the real models
 │   └── zizmor.yml                requires a SHA pin on every action
 ├── docker/
 │   ├── pin-uv.sh                 regenerates requirements-uv.txt from .tool-versions
 │   └── requirements-uv.txt       hash-pinned uv for the image build
+├── data/corpus/fda/sources.json  the twelve FDA guidances in the corpus
 ├── data/fixtures/                clean and poisoned label documents, and manifest.json
 ├── data/fixtures-eval/           twelve labeled questions over the fixtures
 ├── docs/
@@ -142,6 +158,7 @@ quorum/
 │   └── rag/
 │       ├── chunk.py              heading-tree split and capped, overlapping packs
 │       ├── context.py            deduped, budgeted, escaped evidence blocks
+│       ├── corpus.py             FDA corpus lock, verified fetch and chunk export
 │       ├── embed.py              Embedder protocol and the fastembed adapter
 │       ├── fuse.py               reciprocal rank fusion
 │       ├── ingest.py             one transaction per document, quarantine and skip
@@ -166,7 +183,7 @@ quorum/
 │   │   ├── test_migrations.py    idempotence, checksums and atomicity
 │   │   └── test_postgres.py
 │   ├── fixtures/beir-mini/       five-document BEIR set for the offline loader tests
-│   ├── support/                  compose image, hash embedder, overlap reranker, hit builder, fixtures path, scripted hub
+│   ├── support/                  compose image, hash embedder, overlap reranker, hit builder, fixtures path, scripted hub, scripted fetcher, PDF builder
 │   └── unit/
 │       ├── evals/                metrics, loader and report tests
 │       ├── rag/                  one test module per rag module, with Hypothesis properties

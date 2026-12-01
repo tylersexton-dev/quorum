@@ -34,6 +34,7 @@ Two datasets mean two sources to keep current and two sets of numbers to report.
 
 - The retrieval report compares dense-only, hybrid, and hybrid with re-ranking on both datasets.
 - The test split of the golden set is frozen, and its hash is committed in Phase 2.
+- The FDA corpus is pinned in `corpus.lock.json` by the sha256 and size of each PDF listed in `data/corpus/fda/sources.json`. `quorum corpus fetch` refuses any download that differs, so golden questions drafted from `quorum corpus export` output keep pointing at the same text. Changing a source means relocking and reviewing the questions that cite it.
 
 ## Revisit when
 
