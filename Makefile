@@ -6,10 +6,14 @@ MAKEFLAGS += --no-builtin-rules
 RUN := uv run --locked
 ZIZMOR_FLAGS ?= --offline
 
-.PHONY: help lint format typecheck test integration audit zizmor semgrep gitleaks security build ci up down
+.PHONY: help setup lint format typecheck test integration audit zizmor semgrep gitleaks security build ci up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+setup: ## Install the locked toolchain and the git hooks
+	uv sync --locked
+	$(RUN) pre-commit install
 
 lint: ## Check lint rules and formatting
 	$(RUN) ruff check
