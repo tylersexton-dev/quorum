@@ -2,9 +2,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-version="$(sed -n 's/^required-version = "==\(.*\)"$/\1/p' pyproject.toml)"
+version="$(awk '$1 == "uv" {print $2}' .tool-versions)"
 if [ -z "$version" ]; then
-	printf 'no required-version = "==X.Y.Z" under [tool.uv] in pyproject.toml\n' >&2
+	printf 'no "uv X.Y.Z" line in .tool-versions\n' >&2
 	exit 1
 fi
 
