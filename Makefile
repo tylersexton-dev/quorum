@@ -6,7 +6,7 @@ MAKEFLAGS += --no-builtin-rules
 RUN := uv run --locked
 ZIZMOR_FLAGS ?= --offline
 
-.PHONY: help setup lint format typecheck test integration audit zizmor semgrep gitleaks security build ci up down
+.PHONY: help setup lint format typecheck test integration audit zizmor semgrep gitleaks security build scan ci up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -57,7 +57,12 @@ build: ## Build quorum:ci and smoke-test it read-only, without capabilities, as 
 	docker run --rm $(HARDENED) quorum:ci --version
 	docker run --rm $(HARDENED) --entrypoint id quorum:ci -u | grep -vx 0
 
-ci: lint typecheck test integration security build ## Run every check that CI runs
+scan: ## Scan quorum:ci with grype and fail on fixable high or critical findings
+	@mkdir -p build
+	docker save quorum:ci --output build/quorum.tar
+	docker compose --profile tools run --rm grype
+
+ci: lint typecheck test integration security build scan ## Run every check that CI runs
 
 up: ## Start postgres and phoenix
 	@test -f .env || { echo 'make up: .env is missing. Copy .env.example to .env and set POSTGRES_PASSWORD.' >&2; exit 1; }
