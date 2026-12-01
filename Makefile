@@ -13,7 +13,7 @@ CORPUS_CHUNKS ?= build/fda-chunks.jsonl
 CORPUS_SUMMARY ?= build/corpus-summary.md
 CORPUS_COMMITTED := data/corpus/fda/chunks.jsonl
 
-.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock corpus-lock corpus-fetch corpus-export corpus-verify
+.PHONY: help setup lint format typecheck test golden integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock corpus-lock corpus-fetch corpus-export corpus-verify
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -35,6 +35,9 @@ typecheck: ## Type-check src and tests with mypy in strict mode
 
 test: ## Run the unit tests with coverage
 	$(RUN) pytest --cov
+
+golden: ## Check the golden set files and the frozen test hash, offline
+	$(RUN) quorum eval golden check
 
 integration: ## Run the integration tests against real containers
 	$(RUN) pytest -m integration
@@ -75,7 +78,7 @@ scan: ## Scan quorum:ci with grype and fail on fixable high or critical findings
 prove: ## Break each local gate on a copy of HEAD and fail if any break gets through
 	scripts/prove-gates.sh
 
-ci: lint typecheck test prove integration security build scan ## Run every check that CI runs
+ci: lint typecheck test golden prove integration security build scan ## Run every check that CI runs
 
 up: ## Start postgres and phoenix
 	@test -f .env || { echo 'make up: .env is missing. Copy .env.example to .env and set POSTGRES_PASSWORD.' >&2; exit 1; }
