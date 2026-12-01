@@ -1,0 +1,2 @@
+class QuorumError(Exception):
+    pass

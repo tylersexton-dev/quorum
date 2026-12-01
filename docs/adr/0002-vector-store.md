@@ -36,7 +36,7 @@ The cost is lexical ranking. `ts_rank_cd` is not BM25, so Postgres full-text sea
 ## Consequences
 
 - The dev stack runs one database. Phase 0 starts it with `make up`, and `tests/integration/test_postgres.py` runs the same image.
-- Phase 1 adds `db/migrations/` with the schema, both indexes, the roles and the row-level security policies.
+- Phase 1 adds `src/quorum/migrations/` with the schema, the GIN index, the roles and the row-level security policies. The HNSW index is created per embedder when the first vectors are stored.
 - Access-control probes run against a real Postgres in Testcontainers, never a mock.
 
 ## Revisit when

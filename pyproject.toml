@@ -4,17 +4,23 @@ version = "0.1.0"
 description = "RAG over a regulated corpus with a planner, parallel workers and a judge."
 license = "MIT"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "fastembed>=0.9.1",
+    "psycopg[binary]>=3.3.9",
+    "pydantic>=2.13.0",
+    "pydantic-settings>=2.15.0",
+    "pypdf>=7.2.0",
+]
 
 [project.scripts]
 quorum = "quorum.cli:main"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.27",
     "mypy>=2.4.1",
     "pip-audit>=2.10.1",
     "pre-commit>=4.7.0",
-    "psycopg[binary]>=3.3.9",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pyyaml>=6.0.4",
@@ -41,19 +47,24 @@ ignore = ["COM812", "CPY", "D"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["INP001", "S101", "S603"]
+"src/quorum/rag/embed.py" = ["N818"]
 
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+mypy_path = "src:tests"
+explicit_package_bases = true
 
 [tool.pytest]
 strict = true
 addopts = ["-ra", "--import-mode=importlib", "-m", "not integration"]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 markers = ["integration: starts containers, needs Docker"]
 
 [tool.coverage.run]
 source_pkgs = ["quorum"]
+omit = ["src/quorum/db.py", "src/quorum/rag/store.py", "src/quorum/rag/ingest.py"]
 branch = true
 patch = ["subprocess"]
 disable_warnings = ["module-not-imported", "no-data-collected"]
