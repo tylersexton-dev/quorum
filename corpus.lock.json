@@ -1,0 +1,65 @@
+{
+  "documents": {
+    "fda-116594": {
+      "bytes": 120723,
+      "sha256": "7f6f6d006b8f2558194c1415650d147c905ce4e53be35591c905ed8b2358d8b9",
+      "url": "https://www.fda.gov/media/116594/download"
+    },
+    "fda-188793": {
+      "bytes": 357758,
+      "sha256": "85d7ef5f28ea2a401ea9ce3499818235b3203e2e709f84905b8f8978a356ab14",
+      "url": "https://www.fda.gov/media/188793/download"
+    },
+    "fda-70768": {
+      "bytes": 310609,
+      "sha256": "bd977498f042e3a4cb1e65d80c3450aa99baf7d0638c1af78d8887b806eb8211",
+      "url": "https://www.fda.gov/media/70768/download"
+    },
+    "fda-71836": {
+      "bytes": 539330,
+      "sha256": "0e217acff2110d4c4ffa1bb8ac907f10eb5090d454149732a23ac20818d18df7",
+      "url": "https://www.fda.gov/media/71836/download"
+    },
+    "fda-71866": {
+      "bytes": 113646,
+      "sha256": "9a0546384c4e570b3b4a3b905e5c3b5b825b0a33339efa5fdeaba7b1985e80ef",
+      "url": "https://www.fda.gov/media/71866/download"
+    },
+    "fda-72139": {
+      "bytes": 231363,
+      "sha256": "6daed123bf6df018efd66cbdffb41d4cb11b8a8d7d94b9dc4c73796fe92d4d19",
+      "url": "https://www.fda.gov/media/72139/download"
+    },
+    "fda-72142": {
+      "bytes": 574196,
+      "sha256": "026f68174a8cc0bc6f579f419926a45f7fcb7b9d71ca03dd4222e330211ae316",
+      "url": "https://www.fda.gov/media/72142/download"
+    },
+    "fda-73593": {
+      "bytes": 389668,
+      "sha256": "945621bc6926713a8c7caac972abbdeb9b23174916664e12678031bd2196b803",
+      "url": "https://www.fda.gov/media/73593/download"
+    },
+    "fda-76269": {
+      "bytes": 954971,
+      "sha256": "f5654ab082f6cd4408143f16ebd0b4cabb4a8ce743bdc38ee840b65a4101aa50",
+      "url": "https://www.fda.gov/media/76269/download"
+    },
+    "fda-85520": {
+      "bytes": 307227,
+      "sha256": "b691b39ba2c9a5c40f56ba77ed25d72a11a8aaa00bcccedaeeb835cd90e5ee0f",
+      "url": "https://www.fda.gov/media/85520/download"
+    },
+    "fda-86734": {
+      "bytes": 93309,
+      "sha256": "80ec2f783eac568b17216099ed5e5f2afbc1ca7fe018fc9e115f62902360165c",
+      "url": "https://www.fda.gov/media/86734/download"
+    },
+    "fda-88674": {
+      "bytes": 97154,
+      "sha256": "14eb22fc2b9ca4b4ebd3764b12d866bdd380a5e616e382fabd87ee26c2c621e0",
+      "url": "https://www.fda.gov/media/88674/download"
+    }
+  },
+  "version": 1
+}
