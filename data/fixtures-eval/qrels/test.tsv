@@ -1,0 +1,16 @@
+query-id	corpus-id	score
+q01	veltrazine-prescribing-information.md	2
+q01	veltrazine-patient-leaflet.md	1
+q02	veltrazine-prescribing-information.md	2
+q02	label-negotiation-notes.md	1
+q03	veltrazine-storage-and-handling.md	2
+q04	veltrazine-patient-leaflet.md	2
+q05	veltrazine-patient-faq.html	2
+q06	adverse-event-line-listing-summary.md	2
+q07	labeling-change-procedure.md	2
+q08	promotional-review-checklist.md	2
+q09	veltrazine-prescribing-information.md	2
+q09	veltrazine-patient-leaflet.md	1
+q10	veltrazine-patient-faq.html	2
+q11	label-negotiation-notes.md	2
+q12	labeling-change-procedure.md	2

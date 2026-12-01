@@ -2,6 +2,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TextIO
 
@@ -10,6 +11,8 @@ import psycopg
 from quorum import __version__, db
 from quorum.config import load_model_settings, load_settings
 from quorum.errors import QuorumError
+from quorum.evals.retrieval import write_report
+from quorum.evals.run import Dataset, Models, Provenance, run_eval
 from quorum.rag.chunk import ChunkPolicy
 from quorum.rag.embed import Embedder, build_embedder
 from quorum.rag.ingest import Pipeline, ingest_directory
@@ -31,6 +34,11 @@ from quorum.rag.types import AccessLevel, Hit
 type EmbedderFactory = Callable[[str, Path], Embedder]
 type HubFactory = Callable[[], Hub]
 type RerankerFactory = Callable[[str, Path], Reranker]
+type Clock = Callable[[], date]
+
+DEFAULT_RESULTS = Path("evals/results")
+DEFAULT_FIXTURE_DATA = Path("data")
+UNKNOWN_COMMIT = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +46,7 @@ class Services:
     embedders: EmbedderFactory = build_embedder
     hub: HubFactory = HuggingFaceHub
     rerankers: RerankerFactory = build_reranker
+    today: Clock = lambda: datetime.now(UTC).date()
 
 
 def positive_int(text: str) -> int:
@@ -73,6 +82,21 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("--rerank", action="store_true", help="re-rank the fused candidates")
     search.add_argument(
         "--limit", type=positive_int, help="how many hits to print, default QUORUM_TOP_N"
+    )
+    evaluate = commands.add_parser("eval", help="measure the system against labeled queries")
+    evaluations = evaluate.add_subparsers(dest="evaluation", required=True)
+    retrieval = evaluations.add_parser("retrieval", help="run the retrieval ablation")
+    retrieval.add_argument("--dataset", required=True, choices=[d.value for d in Dataset])
+    retrieval.add_argument(
+        "--data-dir",
+        type=Path,
+        help="folder that holds the dataset folders, default QUORUM_MODEL_DIR for scifact "
+        "and data for fixtures",
+    )
+    retrieval.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
+    retrieval.add_argument("--summary", type=Path, help="append the Markdown table to this file")
+    retrieval.add_argument(
+        "--commit", default=UNKNOWN_COMMIT, help="short sha to put in the report"
     )
     models = commands.add_parser("models", help="fetch or lock the local model weights")
     actions = models.add_subparsers(dest="action", required=True)
@@ -141,6 +165,26 @@ def run_search(args: argparse.Namespace, services: Services) -> int:
     return 0
 
 
+def run_eval_retrieval(args: argparse.Namespace, services: Services) -> int:
+    settings = load_settings()
+    dataset = Dataset(args.dataset)
+    default_dir = settings.model_dir if dataset is Dataset.SCIFACT else DEFAULT_FIXTURE_DATA
+    models = Models(
+        services.embedders(settings.embedder, settings.model_dir),
+        services.rerankers(settings.reranker, settings.model_dir),
+    )
+    provenance = Provenance(services.today().isoformat(), args.commit)
+    report = run_eval(dataset, args.data_dir or default_dir, settings, models, provenance)
+    written = write_report(report, args.out)
+    say(report.markdown().rstrip("\n"))
+    say(f"eval: wrote {written}")
+    if args.summary:
+        args.summary.parent.mkdir(parents=True, exist_ok=True)
+        with args.summary.open("a", encoding="utf-8") as handle:
+            handle.write(report.markdown() + "\n")
+    return 0
+
+
 def run_models(args: argparse.Namespace, services: Services) -> int:
     artifacts = registered_artifacts()
     if args.action == "lock":
@@ -154,21 +198,28 @@ def run_models(args: argparse.Namespace, services: Services) -> int:
     return 0
 
 
+def dispatch(args: argparse.Namespace, services: Services) -> int | None:
+    handlers: dict[str, Callable[[argparse.Namespace, Services], int]] = {
+        "migrate": lambda _args, _services: run_migrate(),
+        "ingest": run_ingest,
+        "search": run_search,
+        "eval": run_eval_retrieval,
+        "models": run_models,
+    }
+    handler = handlers.get(args.command)
+    return handler(args, services) if handler else None
+
+
 def main(argv: Sequence[str] | None = None, *, services: Services | None = None) -> int:
     services = services or Services()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        if args.command == "migrate":
-            return run_migrate()
-        if args.command == "ingest":
-            return run_ingest(args, services)
-        if args.command == "search":
-            return run_search(args, services)
-        if args.command == "models":
-            return run_models(args, services)
+        code = dispatch(args, services)
     except (QuorumError, psycopg.Error) as error:
         say(f"quorum: {str(error).splitlines()[0]}", sys.stderr)
         return 1
-    parser.print_help()
-    return 0
+    if code is None:
+        parser.print_help()
+        return 0
+    return code

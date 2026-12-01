@@ -6,7 +6,7 @@ Quorum answers questions over a regulated-document corpus with one planner, para
 
 ## Status
 
-Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core. The database, the ingest lane and retrieval are in: the schema, a read-only `quorum_reader` role with row-level security on `access_level`, `quorum ingest`, which sanitizes, screens, chunks, embeds and stores documents, and `quorum search`, which returns the best chunks a caller is cleared to see. The retrieval eval comes next. The package has five commands: `quorum --version`, `quorum migrate`, `quorum ingest`, `quorum search` and `quorum models`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
+Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core. The database, the ingest lane and retrieval are in: the schema, a read-only `quorum_reader` role with row-level security on `access_level`, `quorum ingest`, which sanitizes, screens, chunks, embeds and stores documents, and `quorum search`, which returns the best chunks a caller is cleared to see. The retrieval eval is in too, so Phase 1 is complete once CI has produced its first ablation table. The package has six commands: `quorum --version`, `quorum migrate`, `quorum ingest`, `quorum search`, `quorum eval` and `quorum models`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
 
 ## Quickstart
 
@@ -65,6 +65,41 @@ Each line is `rank`, chunk id, score and title, separated by tabs. At `public` t
 
 To run the integration tests without Docker, point `QUORUM_TEST_DATABASE_URL` at any Postgres superuser URL that has pgvector. Each run creates a `quorum_test_*` database there and drops it afterwards. When the variable is unset, `make integration` starts the compose image in Testcontainers.
 
+## Evals
+
+`quorum eval retrieval --dataset scifact|fixtures` measures the retriever against labeled queries. It makes a throwaway database on the server `QUORUM_DATABASE_URL` points at, ingests the corpus through the normal pipeline, runs four configs (`dense`, `lexical`, `hybrid` and `hybrid + rerank`) over the top 50 chunks of each judged query, and drops the database. Chunks map to documents by best rank. It prints a Markdown table of Recall@5, @10 and @50, MRR@10 and nDCG@10, and writes `evals/results/<date>-<shortsha>-<dataset>.json` with the same numbers and the counts they rest on.
+
+| Dataset | Corpus | Queries |
+| --- | --- | --- |
+| `scifact` | BEIR SciFact, 5,183 abstracts ingested as public documents | The 300 judged test queries |
+| `fixtures` | `data/fixtures` at restricted clearance, 8 clean documents and 4 quarantined | 12 questions in `data/fixtures-eval` |
+
+The real models and SciFact come from Hugging Face, so the eval needs network and Docker:
+
+```sh
+make eval-lock   # once, then commit models.lock.json
+make eval        # starts Postgres on port 5432, fetches the locked weights, runs both datasets, tears down
+```
+
+`make eval` generates a throwaway Postgres password, or reads `EVAL_POSTGRES_PASSWORD` when you set it, and removes its container and volume when it ends. Free port 5432 first, so run `make down` if the dev stack is up. The tables also land in `build/eval-summary.md`. The `eval` workflow runs the same target on `workflow_dispatch` and on pull requests that touch `src/quorum/rag/`, `src/quorum/evals/`, `models.lock.json` or the workflow. When `models.lock.json` is missing, the workflow resolves the lock, prints it to the log and the step summary, and fails until you commit it. Otherwise it appends the tables and the JSON reports to the step summary.
+
+The unit and integration tests run the same eval code on the hash embedder and a word-overlap reranker, which prove the plumbing and say nothing about quality. Only the workflow's numbers measure the real models.
+
+Results from [eval run 46583994586](https://github.com/tylersexton-dev/quorum/actions/runs/46583994586) at commit `40f00dd`, with `bge-small-en-v1.5` and `ms-marco-MiniLM-L-6-v2`. SciFact: 300 queries over 5,183 documents (5,859 chunks, 0 quarantined). Fixtures: 12 queries over 8 documents (4 quarantined).
+
+| Dataset | Config | Recall@5 | Recall@10 | Recall@50 | MRR@10 | nDCG@10 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| scifact | dense | 0.760 | 0.835 | 0.928 | 0.674 | 0.709 |
+| scifact | lexical | 0.417 | 0.500 | 0.713 | 0.299 | 0.343 |
+| scifact | hybrid | 0.655 | 0.763 | 0.930 | 0.563 | 0.605 |
+| scifact | hybrid + rerank | 0.754 | 0.831 | 0.930 | 0.668 | 0.702 |
+| fixtures | dense | 1.000 | 1.000 | 1.000 | 1.000 | 0.965 |
+| fixtures | lexical | 1.000 | 1.000 | 1.000 | 0.917 | 0.910 |
+| fixtures | hybrid | 1.000 | 1.000 | 1.000 | 1.000 | 0.965 |
+| fixtures | hybrid + rerank | 1.000 | 1.000 | 1.000 | 1.000 | 0.977 |
+
+Dense alone is the best SciFact config here, and hybrid is worse than dense. The lexical leg is Postgres `ts_rank_cd` over an any-word query, a weak stand-in for BM25, and equal-weight fusion lets it drag dense down. Re-ranking recovers most of the gap. The fixtures are too small to separate the configs. Phase 2 revisits the lexical leg (ADR-0002 names ParadeDB BM25 as the option) and fusion weights, and adds the Voyage models when a key exists. Each number is from one run.
+
 ## Repository layout
 
 The tree shows the repository after the retrieval core of Phase 1. `git ls-files` lists every tracked file.
@@ -75,16 +110,19 @@ quorum/
 ├── .github/
 │   ├── dependabot.yml            weekly updates after a 7-day cooldown
 │   ├── workflows/ci.yml          lint-types, test, integration, security, build
+│   ├── workflows/eval.yml        retrieval eval with the real models
 │   └── zizmor.yml                requires a SHA pin on every action
 ├── docker/
 │   ├── pin-uv.sh                 regenerates requirements-uv.txt from .tool-versions
 │   └── requirements-uv.txt       hash-pinned uv for the image build
 ├── data/fixtures/                clean and poisoned label documents, and manifest.json
+├── data/fixtures-eval/           twelve labeled questions over the fixtures
 ├── docs/
 │   ├── adr/                      ADR-0001 to ADR-0011
 │   ├── architecture.md
 │   ├── plan.md
 │   └── threat-model.md
+├── evals/results/                JSON reports written by quorum eval
 ├── scripts/
 │   ├── pin-action.sh             prints the SHA-pinned uses: line for an action tag
 │   └── prove-gates.sh            breaks each local gate and checks that it fails
@@ -94,6 +132,11 @@ quorum/
 │   ├── config.py                 Settings, the only reader of QUORUM_ variables
 │   ├── db.py                     connect, migrate and the clearance-scoped reader
 │   ├── errors.py                 QuorumError, the base of expected failures
+│   ├── evals/
+│   │   ├── beir.py               BEIR loader, jsonl or parquet
+│   │   ├── metrics.py            Recall@k, MRR@k, nDCG@k
+│   │   ├── retrieval.py          the ablation and its report
+│   │   └── run.py                scratch database, ingest and evaluate
 │   ├── migration_files.py        loads migration files and checks their checksums
 │   ├── migrations/0001_init.sql  schema, quorum_reader role and row-level security
 │   └── rag/
@@ -117,12 +160,15 @@ quorum/
 │   ├── integration/
 │   │   ├── conftest.py           a fresh database per test, local or in Testcontainers
 │   │   ├── test_access.py        access probes for the reader role
+│   │   ├── test_eval_cli.py      quorum eval on the fixtures and the mini BEIR set
 │   │   ├── test_ingest.py        fixtures, quarantine, re-ingest and revocation
 │   │   ├── test_ingest_cli.py    quorum ingest end to end
 │   │   ├── test_migrations.py    idempotence, checksums and atomicity
 │   │   └── test_postgres.py
+│   ├── fixtures/beir-mini/       five-document BEIR set for the offline loader tests
 │   ├── support/                  compose image, hash embedder, overlap reranker, hit builder, fixtures path, scripted hub
 │   └── unit/
+│       ├── evals/                metrics, loader and report tests
 │       ├── rag/                  one test module per rag module, with Hypothesis properties
 │       ├── test_cli.py
 │       ├── test_compose.py       digest pins and loopback-only ports

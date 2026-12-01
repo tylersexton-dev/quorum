@@ -5,8 +5,11 @@ MAKEFLAGS += --no-builtin-rules
 
 RUN := uv run --locked
 ZIZMOR_FLAGS ?= --offline
+EVAL_RESULTS ?= evals/results
+EVAL_SUMMARY ?= build/eval-summary.md
+EVAL_PROJECT := quorum-eval
 
-.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down
+.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -76,3 +79,20 @@ up: ## Start postgres and phoenix
 
 down: ## Stop postgres and phoenix
 	docker compose down
+
+eval-lock: ## Resolve the model and dataset revisions and write models.lock.json. Needs network
+	$(RUN) quorum models lock
+
+eval: ## Run the retrieval eval on SciFact and the fixtures with the real models. Needs Docker, network and port 5432
+	@mkdir -p build $(EVAL_RESULTS)
+	@rm -f $(EVAL_SUMMARY)
+	export POSTGRES_PASSWORD="$${EVAL_POSTGRES_PASSWORD:-$$(openssl rand -hex 16)}"; \
+	export QUORUM_DATABASE_URL="postgresql://postgres:$$POSTGRES_PASSWORD@127.0.0.1:5432/postgres"; \
+	commit="$$(git rev-parse --short=7 HEAD)"; \
+	trap 'docker compose --project-name $(EVAL_PROJECT) down --volumes' EXIT; \
+	docker compose --project-name $(EVAL_PROJECT) up --detach --wait postgres; \
+	$(RUN) quorum models fetch; \
+	for dataset in scifact fixtures; do \
+		$(RUN) quorum eval retrieval --dataset "$$dataset" --out $(EVAL_RESULTS) \
+			--summary $(EVAL_SUMMARY) --commit "$$commit"; \
+	done

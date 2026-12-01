@@ -67,10 +67,30 @@ RERANKERS: dict[str, RerankerSpec] = {
 }
 
 
+DATASETS: dict[str, HubArtifact] = {
+    "scifact": HubArtifact(
+        name="scifact",
+        repo_id="BeIR/scifact",
+        repo_type="dataset",
+        files=(
+            "corpus/corpus-00000-of-00001.parquet",
+            "queries/queries-00000-of-00001.parquet",
+        ),
+    ),
+    "scifact-qrels": HubArtifact(
+        name="scifact-qrels",
+        repo_id="BeIR/scifact-qrels",
+        repo_type="dataset",
+        files=("test.tsv",),
+    ),
+}
+
+
 def registered_artifacts() -> list[HubArtifact]:
     return [
         *(spec.artifact for spec in EMBEDDERS.values()),
         *(spec.artifact for spec in RERANKERS.values()),
+        *DATASETS.values(),
     ]
 
 

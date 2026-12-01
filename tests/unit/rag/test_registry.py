@@ -30,6 +30,8 @@ def test_the_registry_maps_our_names_to_the_pinned_hub_repos() -> None:
 
 def test_every_registered_model_lists_its_tokenizer_and_weight_files() -> None:
     for artifact in registered_artifacts():
+        if artifact.repo_type == "dataset":
+            continue
         assert {"config.json", "tokenizer.json"} <= set(artifact.files)
         assert any(name.endswith(".onnx") for name in artifact.files)
 
@@ -58,3 +60,18 @@ def test_building_the_embedder_before_fetching_never_downloads(tmp_path: Path) -
         build_embedder("bge-small-en-v1.5", tmp_path)
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_scifact_is_registered_as_two_dataset_repos() -> None:
+    datasets = {a.name: a for a in registered_artifacts() if a.repo_type == "dataset"}
+
+    assert {name: (a.repo_id, a.files) for name, a in datasets.items()} == {
+        "scifact": (
+            "BeIR/scifact",
+            (
+                "corpus/corpus-00000-of-00001.parquet",
+                "queries/queries-00000-of-00001.parquet",
+            ),
+        ),
+        "scifact-qrels": ("BeIR/scifact-qrels", ("test.tsv",)),
+    }
