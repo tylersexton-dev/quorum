@@ -44,9 +44,25 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo '::error title=corpus.lock.json is missing::Commit the lock printed in this log and in the step summary, then run the workflow again.'
           exit 1
-      - name: Fetch and chunk the corpus
+      - name: Restore the locked PDFs
+        id: pdfs
         if: ${{ hashFiles('corpus.lock.json') != '' }}
-        run: make corpus-fetch corpus-export
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/corpus/fda
+          key: fda-pdfs-${{ hashFiles('corpus.lock.json') }}
+      - name: Fetch the locked PDFs
+        if: ${{ hashFiles('corpus.lock.json') != '' }}
+        run: make corpus-fetch
+      - name: Save the locked PDFs
+        if: ${{ hashFiles('corpus.lock.json') != '' && steps.pdfs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/corpus/fda
+          key: fda-pdfs-${{ hashFiles('corpus.lock.json') }}
+      - name: Chunk the corpus
+        if: ${{ hashFiles('corpus.lock.json') != '' }}
+        run: make corpus-export
       - name: Compare with the committed chunks
         if: ${{ hashFiles('corpus.lock.json') != '' }}
         run: make corpus-verify
