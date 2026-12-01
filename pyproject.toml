@@ -47,6 +47,7 @@ ignore = ["COM812", "CPY", "D"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["INP001", "S101", "S603"]
+"src/quorum/rag/embed.py" = ["N818"]
 
 [tool.mypy]
 strict = true
