@@ -18,7 +18,8 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make gitleaks` | Scans the full git history for secrets in a container. Needs Docker |
 | `make security` | Runs `audit`, `zizmor`, `semgrep` and `gitleaks` |
 | `make build` | Builds the image and smoke-tests it as a non-root user on a read-only filesystem. Needs Docker |
-| `make ci` | Runs `lint`, `typecheck`, `test`, `integration`, `security` and `build` |
+| `make scan` | Scans the built image with grype and fails on fixable high or critical findings. Needs Docker |
+| `make ci` | Runs `lint`, `typecheck`, `test`, `integration`, `security`, `build` and `scan` |
 | `make up`, `make down` | Starts or stops Postgres and Phoenix. `make up` needs `.env` |
 | `make help` | Lists every target |
 

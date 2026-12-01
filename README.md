@@ -13,7 +13,7 @@ Quorum is in Phase 0 of the eight phases in the [plan](docs/plan.md#build-phases
 You need these tools:
 
 - uv 0.13.10, the exact version that `pyproject.toml` requires. uv installs Python 3.13 from `.python-version` if it is missing.
-- Docker with Compose, for `make integration`, `make semgrep`, `make gitleaks`, `make build` and `make up`.
+- Docker with Compose, for `make integration`, `make semgrep`, `make gitleaks`, `make build`, `make scan` and `make up`.
 - GNU Make and git.
 
 Set up the repository and run every check:
@@ -25,7 +25,7 @@ make setup
 make ci
 ```
 
-`make setup` installs the locked dev dependencies and the pre-commit hooks. `make ci` runs the same targets as CI: `lint`, `typecheck`, `test`, `integration`, `security` and `build`.
+`make setup` installs the locked dev dependencies and the pre-commit hooks. `make ci` runs the same targets as CI: `lint`, `typecheck`, `test`, `integration`, `security`, `build` and `scan`.
 
 Start the dev stack:
 
@@ -80,7 +80,7 @@ quorum/
 ├── Makefile
 ├── README.md
 ├── SECURITY.md
-├── docker-compose.yml            postgres, phoenix, and the semgrep and gitleaks tools
+├── docker-compose.yml            postgres, phoenix, and the semgrep, grype and gitleaks tools
 ├── pyproject.toml
 └── uv.lock
 ```

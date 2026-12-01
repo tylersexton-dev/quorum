@@ -94,7 +94,7 @@ Phase 0 builds the guardrails before any feature. The repository has these parts
 - The `quorum` package, with one command, `quorum --version`.
 - Five CI jobs: `lint-types`, `test`, `integration`, `security` and `build`. Branch protection on `main` requires all five.
 - A dev stack in `docker-compose.yml` with Postgres 18 and pgvector, and Phoenix. Both publish their ports on `127.0.0.1` only.
-- A `Dockerfile` that builds a non-root image. `make build` runs it with a read-only root filesystem as a smoke test.
+- A `Dockerfile` that builds a non-root image. `make build` runs it with a read-only root filesystem as a smoke test, and `make scan` checks it with grype.
 - The ADRs and the threat model.
 
 No component of the query path or the ingest lane exists yet. Postgres runs, and it is empty.
