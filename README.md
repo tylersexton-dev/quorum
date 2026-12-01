@@ -53,7 +53,9 @@ quorum/
 │   ├── dependabot.yml            weekly updates after a 7-day cooldown
 │   ├── workflows/ci.yml          lint-types, test, integration, security, build
 │   └── zizmor.yml                requires a SHA pin on every action
-├── docker/requirements-uv.txt    hash-pinned uv for the image build
+├── docker/
+│   ├── pin-uv.sh                 regenerates requirements-uv.txt from pyproject.toml
+│   └── requirements-uv.txt       hash-pinned uv for the image build
 ├── docs/
 │   ├── adr/                      ADR-0001 to ADR-0010
 │   ├── architecture.md

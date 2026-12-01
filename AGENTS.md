@@ -29,6 +29,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 - Pin a new action with `scripts/pin-action.sh <owner/repo> <tag>`, and paste the `uses:` line it prints.
 - Refresh pre-commit pins with `uv run pre-commit autoupdate --freeze`, so every `rev` is a commit SHA.
 - Pin images by tag and digest, and only in `docker-compose.yml` or the `Dockerfile`.
+- Bump uv by changing `required-version` in `pyproject.toml`, then run `docker/pin-uv.sh` to rewrite `docker/requirements-uv.txt`.
 - Never commit secrets. Put local values in `.env`, which git ignores, and add each new variable to `.env.example` with an empty value.
 - Title commits and PRs `type(scope): subject`, following Conventional Commits.
 - Give the PR body these `##` headings in this order, and drop any that would be empty: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`. Keep the body under 40 lines.
