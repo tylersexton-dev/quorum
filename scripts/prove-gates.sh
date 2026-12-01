@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+git -C "$root" archive HEAD | tar -x -C "$work"
+cd "$work"
+uv sync --locked --quiet
+
+if ! make lint typecheck test zizmor >/dev/null 2>&1; then
+	printf 'prove-gates: the unmodified tree fails its own gates\n' >&2
+	exit 1
+fi
+
+failures=0
+
+breaks() {
+	local gate="$1" what="$2" file="$3" pattern="$4" replacement="$5"
+	cp "$file" "$work/.orig"
+	python3 -I -c '
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text, count = re.subn(sys.argv[2], sys.argv[3], path.read_text(), count=1, flags=re.MULTILINE)
+if count != 1:
+    sys.exit(f"pattern not found in {path}: {sys.argv[2]}")
+path.write_text(text)
+' "$file" "$pattern" "$replacement"
+	if make "$gate" >/dev/null 2>&1; then
+		printf 'FAIL  make %-9s still passes with %s\n' "$gate" "$what"
+		failures=$((failures + 1))
+	else
+		printf 'ok    make %-9s fails with %s\n' "$gate" "$what"
+	fi
+	mv "$work/.orig" "$file"
+}
+
+breaks zizmor "an action pinned to a tag" .github/workflows/ci.yml '@[0-9a-f]{40} # (\S+)$' '@\1'
+breaks zizmor "a pull_request_target trigger" .github/workflows/ci.yml '^  pull_request:$' '  pull_request_target:'
+breaks zizmor "a Dependabot ecosystem with no cooldown" .github/dependabot.yml '^    cooldown:\n      default-days: 7\n' ''
+breaks lint "a call to eval" src/quorum/cli.py '\Z' '\n\ndef run(code: str) -> object:\n    return eval(code)\n'
+breaks typecheck "main returning a str" src/quorum/cli.py '^    return 0$' '    return "0"'
+breaks test "a wrong --version string" src/quorum/cli.py '%\(prog\)s \{__version__\}' '%(prog)s v{__version__}'
+breaks test "a port bound to every interface" docker-compose.yml '127\.0\.0\.1:5432' '0.0.0.0:5432'
+breaks test "a compose image without a digest" docker-compose.yml '(phoenix:\S+?)@sha256:[0-9a-f]{64}' '\1'
+breaks test "a Dockerfile base without a digest" Dockerfile '(python:\S+?)@sha256:[0-9a-f]{64}' '\1'
+
+if [ "$failures" -ne 0 ]; then
+	printf 'prove-gates: %d gate(s) did not catch the break\n' "$failures" >&2
+	exit 1
+fi

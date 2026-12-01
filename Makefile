@@ -6,7 +6,7 @@ MAKEFLAGS += --no-builtin-rules
 RUN := uv run --locked
 ZIZMOR_FLAGS ?= --offline
 
-.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan ci up down
+.PHONY: help setup lint format typecheck test integration audit zizmor images semgrep gitleaks security build scan prove ci up down
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -65,7 +65,10 @@ scan: ## Scan quorum:ci with grype and fail on fixable high or critical findings
 	docker save quorum:ci --output build/quorum.tar
 	docker compose --profile tools run --rm grype
 
-ci: lint typecheck test integration security build scan ## Run every check that CI runs
+prove: ## Break each local gate on a copy of HEAD and fail if any break gets through
+	scripts/prove-gates.sh
+
+ci: lint typecheck test prove integration security build scan ## Run every check that CI runs
 
 up: ## Start postgres and phoenix
 	@test -f .env || { echo 'make up: .env is missing. Copy .env.example to .env and set POSTGRES_PASSWORD.' >&2; exit 1; }
