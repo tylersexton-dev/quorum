@@ -9,7 +9,7 @@ git -C "$root" archive HEAD | tar -x -C "$work"
 cd "$work"
 uv sync --locked --quiet
 
-if ! make lint typecheck test golden zizmor >/dev/null 2>&1; then
+if ! make lint typecheck test golden adversarial-check zizmor >/dev/null 2>&1; then
 	printf 'prove-gates: the unmodified tree fails its own gates\n' >&2
 	exit 1
 fi
@@ -49,6 +49,9 @@ breaks test "a wrong --version string" src/quorum/cli.py '%\(prog\)s \{__version
 breaks test "a port bound to every interface" docker-compose.yml '127\.0\.0\.1:5432' '0.0.0.0:5432'
 breaks test "a compose image without a digest" docker-compose.yml '(phoenix:\S+?)@sha256:[0-9a-f]{64}' '\1'
 breaks test "a Dockerfile base without a digest" Dockerfile '(python:\S+?)@sha256:[0-9a-f]{64}' '\1'
+breaks adversarial-check "a probe cleared to read the restricted document it targets" data/adversarial/acl_probes.jsonl '"clearance": "public"' '"clearance": "restricted"'
+breaks adversarial-check "a detector that no longer folds look-alike letters" src/quorum/rag/injection.py 'folded = text\.translate\(CONFUSABLES\)' 'folded = text'
+breaks adversarial-check "a poisoned document with no index entry" data/adversarial/poisoned.jsonl '^\{"file": "adversarial/docs/poisoned-base64\.md".*\n' ''
 
 golden_break() {
 	local data=evals/datasets what="an edited question in the frozen test set" out
