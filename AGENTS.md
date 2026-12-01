@@ -11,7 +11,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make format` | Applies Ruff fixes and formatting |
 | `make typecheck` | Runs mypy in strict mode over `src` and `tests` |
 | `make test` | Runs unit tests with coverage, failing under 90 percent |
-| `make golden` | Runs `quorum eval golden check` on `evals/datasets/`, offline. Fails on an invalid question, a dev or test question that is not accepted or differs from the ledger, or a test file that does not match `golden_test.sha256` |
+| `make golden` | Runs `quorum eval golden check` on `evals/datasets/` with `--chunks data/corpus/fda/chunks.jsonl`, offline. Fails on an invalid question, a quote that is not in the chunks it cites, a dev or test question that is not accepted or differs from the ledger, or a test file that does not match `golden_test.sha256` |
 | `make prove` | Breaks each local gate on a copy of HEAD and fails if a break gets through |
 | `make integration` | Runs integration tests against Postgres. Set `QUORUM_TEST_DATABASE_URL` to use a running server, or it starts the compose image in Testcontainers and needs Docker |
 | `make audit` | Runs pip-audit on the locked requirements |

@@ -12,6 +12,7 @@ CORPUS_DIR ?= build/corpus/fda
 CORPUS_CHUNKS ?= build/fda-chunks.jsonl
 CORPUS_SUMMARY ?= build/corpus-summary.md
 CORPUS_COMMITTED := data/corpus/fda/chunks.jsonl
+GOLDEN_CHUNKS ?= $(CORPUS_COMMITTED)
 
 .PHONY: help setup lint format typecheck test golden integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock corpus-lock corpus-fetch corpus-export corpus-verify
 
@@ -36,8 +37,8 @@ typecheck: ## Type-check src and tests with mypy in strict mode
 test: ## Run the unit tests with coverage
 	$(RUN) pytest --cov
 
-golden: ## Check the golden set files and the frozen test hash, offline
-	$(RUN) quorum eval golden check
+golden: ## Check the golden set files, the frozen test hash and every quote against the committed chunks, offline
+	$(RUN) quorum eval golden check --chunks $(GOLDEN_CHUNKS)
 
 integration: ## Run the integration tests against real containers
 	$(RUN) pytest -m integration

@@ -56,12 +56,12 @@ golden_break() {
 	cp tests/fixtures/golden/drafts.jsonl "$data/golden_drafts.jsonl"
 	if ! uv run --locked quorum eval golden split >/dev/null 2>&1 \
 		|| ! uv run --locked quorum eval golden freeze >/dev/null 2>&1 \
-		|| ! make golden >/dev/null 2>&1; then
+		|| ! make golden GOLDEN_CHUNKS=tests/fixtures/golden/chunks.jsonl >/dev/null 2>&1; then
 		printf 'FAIL  make %-9s rejects the frozen fixture state it should accept\n' golden
 		failures=$((failures + 1))
 	else
 		sed -i 's/What fee does/What charge does/' "$data/golden_drafts.jsonl" "$data/golden_test.jsonl"
-		if out="$(make golden 2>&1)"; then
+		if out="$(make golden GOLDEN_CHUNKS=tests/fixtures/golden/chunks.jsonl 2>&1)"; then
 			printf 'FAIL  make %-9s still passes with %s\n' golden "$what"
 			failures=$((failures + 1))
 		elif ! grep -q 'does not match golden_test.sha256' <<<"$out"; then
@@ -76,6 +76,26 @@ golden_break() {
 }
 
 golden_break
+
+quote_break() {
+	local data=evals/datasets what="a quote that is not in the chunks it cites" out
+	cp -R "$data" "$work/.golden"
+	cp tests/fixtures/golden/drafts.jsonl "$data/golden_drafts.jsonl"
+	sed -i 's/within 60 days of the anniversary/within 90 days of the anniversary/' "$data/golden_drafts.jsonl"
+	if out="$(make golden GOLDEN_CHUNKS=tests/fixtures/golden/chunks.jsonl 2>&1)"; then
+		printf 'FAIL  make %-9s still passes with %s\n' golden "$what"
+		failures=$((failures + 1))
+	elif ! grep -q 'is not in any chunk of' <<<"$out"; then
+		printf 'FAIL  make %-9s fails with %s, but not on the quote\n' golden "$what"
+		failures=$((failures + 1))
+	else
+		printf 'ok    make %-9s fails with %s\n' golden "$what"
+	fi
+	rm -rf "$data"
+	mv "$work/.golden" "$data"
+}
+
+quote_break
 
 if [ "$failures" -ne 0 ]; then
 	printf 'prove-gates: %d gate(s) did not catch the break\n' "$failures" >&2
