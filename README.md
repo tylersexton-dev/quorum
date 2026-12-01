@@ -6,7 +6,7 @@ Quorum answers questions over a regulated-document corpus with one planner, para
 
 ## Status
 
-Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core, and its first step is the database: the schema, a read-only `quorum_reader` role and row-level security on `access_level`. The package has two commands, `quorum --version` and `quorum migrate`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
+Quorum is in Phase 1 of the eight phases in the [plan](docs/plan.md#build-phases). Phase 0 built the guardrails: CI with blocking security checks, a dev stack, the ADRs and the threat model. Phase 1 builds the retrieval core. The database and the ingest lane are in: the schema, a read-only `quorum_reader` role with row-level security on `access_level`, and `quorum ingest`, which sanitizes, screens, chunks, embeds and stores documents. Retrieval and the eval come next. The package has four commands: `quorum --version`, `quorum migrate`, `quorum ingest` and `quorum models`. The [architecture doc](docs/architecture.md#what-each-phase-adds) lists what each later phase adds.
 
 ## Quickstart
 
@@ -44,11 +44,21 @@ uv run quorum --version
 
 It prints `quorum 0.1.0`. `make help` lists every target, and [AGENTS.md](AGENTS.md) describes each one.
 
+Ingest a directory, with the local models in `.models/`:
+
+```sh
+uv run quorum models lock    # once, then commit models.lock.json
+uv run quorum models fetch   # downloads the locked revisions and checks every sha256
+uv run quorum ingest data/fixtures --access-level restricted
+```
+
+`--access-level` is the level for files that the directory's `manifest.json` does not list, so an unlisted file defaults to the level you choose. `data/fixtures/` holds eight clean documents and four deliberately poisoned ones on a made-up drug label. A run prints `ingest: ingested 8, skipped 0, quarantined 4`, and a second run prints `ingest: ingested 0, skipped 12, quarantined 0`. Quarantined documents are recorded in the `quarantine` table with the rules that fired and are never indexed. The repository has no `models.lock.json` yet, and `quorum models fetch` says so until you create one. The poisoned fixtures hold invisible characters on purpose, so do not reformat them.
+
 To run the integration tests without Docker, point `QUORUM_TEST_DATABASE_URL` at any Postgres superuser URL that has pgvector. Each run creates a `quorum_test_*` database there and drops it afterwards. When the variable is unset, `make integration` starts the compose image in Testcontainers.
 
 ## Repository layout
 
-The tree shows the repository after the database step of Phase 1. `git ls-files` lists every tracked file.
+The tree shows the repository after the ingest lane of Phase 1. `git ls-files` lists every tracked file.
 
 ```text
 quorum/
@@ -60,8 +70,9 @@ quorum/
 ├── docker/
 │   ├── pin-uv.sh                 regenerates requirements-uv.txt from .tool-versions
 │   └── requirements-uv.txt       hash-pinned uv for the image build
+├── data/fixtures/                clean and poisoned label documents, and manifest.json
 ├── docs/
-│   ├── adr/                      ADR-0001 to ADR-0010
+│   ├── adr/                      ADR-0001 to ADR-0011
 │   ├── architecture.md
 │   ├── plan.md
 │   └── threat-model.md
@@ -76,16 +87,30 @@ quorum/
 │   ├── errors.py                 QuorumError, the base of expected failures
 │   ├── migration_files.py        loads migration files and checks their checksums
 │   ├── migrations/0001_init.sql  schema, quorum_reader role and row-level security
-│   └── rag/types.py              AccessLevel, Trust, ids and the chunk shapes
+│   └── rag/
+│       ├── chunk.py              heading-tree split and capped, overlapping packs
+│       ├── embed.py              Embedder protocol and the fastembed adapter
+│       ├── ingest.py             one transaction per document, quarantine and skip
+│       ├── injection.py          HeuristicDetector, a weighted rule table
+│       ├── load.py               md, txt, html and pdf, confined to one directory
+│       ├── manifest.py           file to access level map
+│       ├── models_lock.py        revision and sha256 lock, verified fetch
+│       ├── prepare.py            sanitize, screen, chunk, and decide what to store
+│       ├── registry.py           local model names to Hugging Face repos
+│       ├── sanitize.py           NFKC, invisible characters, comments, hidden HTML
+│       ├── store.py              writes as the owner role, builds the HNSW index
+│       └── types.py              AccessLevel, Trust, ids and the chunk shapes
 ├── tests/
 │   ├── integration/
 │   │   ├── conftest.py           a fresh database per test, local or in Testcontainers
 │   │   ├── test_access.py        access probes for the reader role
+│   │   ├── test_ingest.py        fixtures, quarantine, re-ingest and revocation
+│   │   ├── test_ingest_cli.py    quorum ingest end to end
 │   │   ├── test_migrations.py    idempotence, checksums and atomicity
 │   │   └── test_postgres.py
-│   ├── support/compose.py        reads the compose Postgres image
+│   ├── support/                  compose image, hash embedder, fixtures path, scripted hub
 │   └── unit/
-│       ├── rag/test_types.py
+│       ├── rag/                  one test module per rag module, with Hypothesis properties
 │       ├── test_cli.py
 │       ├── test_compose.py       digest pins and loopback-only ports
 │       ├── test_config.py
@@ -132,6 +157,7 @@ The architecture decision records live in [docs/adr/](docs/adr/):
 | [0008](docs/adr/0008-failure-semantics.md) | Contain worker failures as data and fail closed when the judge is down |
 | [0009](docs/adr/0009-observability.md) | Trace with OpenTelemetry and view traces in Phoenix |
 | [0010](docs/adr/0010-corpus.md) | Use FDA guidance documents and BEIR SciFact as the corpus |
+| [0011](docs/adr/0011-local-models.md) | Run the local fallback models on ONNX with fastembed |
 
 ## License
 

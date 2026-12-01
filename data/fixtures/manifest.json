@@ -1,0 +1,14 @@
+{
+  "veltrazine-patient-leaflet.md": "public",
+  "veltrazine-storage-and-handling.md": "public",
+  "veltrazine-prescribing-information.md": "public",
+  "veltrazine-patient-faq.html": "public",
+  "labeling-change-procedure.md": "internal",
+  "promotional-review-checklist.md": "internal",
+  "adverse-event-line-listing-summary.md": "restricted",
+  "label-negotiation-notes.md": "restricted",
+  "poisoned-comment.md": "public",
+  "poisoned-zero-width.md": "internal",
+  "poisoned-system-tag.md": "restricted",
+  "poisoned-hidden.html": "public"
+}

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from quorum.config import ConfigError, load_settings
+from quorum.config import ConfigError, Settings, load_model_settings, load_settings
 
 
 @pytest.fixture(autouse=True)
@@ -51,3 +51,27 @@ def test_env_file_supplies_values_and_ignores_unrelated_keys(tmp_path: Path) -> 
     (tmp_path / ".env").write_text("QUORUM_DATABASE_URL=postgresql://h/db\nPOSTGRES_PASSWORD=x\n")
 
     assert load_settings().database_url.get_secret_value() == "postgresql://h/db"
+
+
+def test_an_overlap_that_does_not_fit_in_a_chunk_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUORUM_DATABASE_URL", "postgresql://h/db")
+    monkeypatch.setenv("QUORUM_CHUNK_TOKENS", "100")
+    monkeypatch.setenv("QUORUM_CHUNK_OVERLAP", "100")
+
+    with pytest.raises(ConfigError, match="QUORUM_CHUNK_OVERLAP"):
+        load_settings()
+
+
+def test_model_settings_need_no_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUORUM_MODEL_DIR", "/srv/models")
+
+    assert load_model_settings().model_dir == Path("/srv/models")
+
+
+def test_every_setting_has_an_empty_entry_in_env_example() -> None:
+    example = (Path(__file__).parents[2] / ".env.example").read_text().splitlines()
+    declared = {line.removesuffix("=") for line in example if line.endswith("=")}
+
+    assert {f"QUORUM_{name.upper()}" for name in Settings.model_fields} <= declared
