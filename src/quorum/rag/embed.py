@@ -24,6 +24,18 @@ class Embedder(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 
 
+def require_registered(embedder: Embedder, registered_dims: int | None) -> None:
+    if registered_dims is None:
+        message = f"embedder {embedder.name!r} has no vectors in this index; run quorum ingest"
+        raise EmbedderMismatch(message)
+    if registered_dims != embedder.dims:
+        message = (
+            f"embedder {embedder.name!r} has {embedder.dims} dims "
+            f"but the index holds {registered_dims}"
+        )
+        raise EmbedderMismatch(message)
+
+
 class FastEmbedder:
     def __init__(self, spec: EmbedderSpec, model_dir: Path) -> None:
         path = fetched_model_path(model_dir, spec.artifact)

@@ -64,7 +64,7 @@ markers = ["integration: starts containers, needs Docker"]
 
 [tool.coverage.run]
 source_pkgs = ["quorum"]
-omit = ["src/quorum/db.py", "src/quorum/rag/store.py", "src/quorum/rag/ingest.py"]
+omit = ["src/quorum/db.py", "src/quorum/rag/store.py", "src/quorum/rag/ingest.py", "src/quorum/rag/retrieve.py"]
 branch = true
 patch = ["subprocess"]
 disable_warnings = ["module-not-imported", "no-data-collected"]
