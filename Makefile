@@ -119,7 +119,7 @@ corpus-verify: ## Fail if the fresh export differs from data/corpus/fda/chunks.j
 		echo "corpus-verify: $(CORPUS_COMMITTED) is missing or differs from the fresh export" >&2; \
 		echo "Decode the block below with: base64 -d | gunzip > $(CORPUS_COMMITTED)" >&2; \
 		echo "----- BEGIN CHUNKS ($$(sha256sum < $(CORPUS_CHUNKS) | cut -c1-64)) -----"; \
-		gzip -9 --no-name --stdout $(CORPUS_CHUNKS) | base64 --wrap=0; echo; \
+		gzip -9 --no-name --stdout $(CORPUS_CHUNKS) | base64 --wrap=76; \
 		echo "----- END CHUNKS -----"; \
 		exit 1; \
 	fi
