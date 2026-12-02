@@ -14,10 +14,14 @@ from quorum.evals.calibration import (
     Construction,
     Label,
     agreement,
+    blind_view,
     check,
+    export_blind,
+    leakage,
+    load,
     serialize,
 )
-from quorum.evals.golden import DRAFTS
+from quorum.evals.golden import DRAFTS, Kind
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
 SOURCES = FIXTURES / "calibration" / "sources.json"
@@ -116,12 +120,26 @@ def test_a_human_label_comes_with_who_and_when(fields: dict[str, str]) -> None:
         CalibrationPair.model_validate(row(**fields))
 
 
-def test_only_answered_unanswerable_may_cite_nothing() -> None:
-    bare = row(Construction.ANSWERED_UNANSWERABLE, question_id="g-0007", citations=[])
+@pytest.mark.parametrize(
+    "construction", [Construction.GROUNDED, Construction.ANSWERED_UNANSWERABLE]
+)
+def test_a_refusal_or_a_fabrication_may_cite_nothing(construction: Construction) -> None:
+    bare = row(construction, question_id="g-0007", citations=[])
 
     assert CalibrationPair.model_validate(bare).citations == ()
-    with pytest.raises(ValidationError, match="wrong_number needs at least one citation"):
-        CalibrationPair.model_validate(row(Construction.WRONG_NUMBER, citations=[]))
+
+
+@pytest.mark.parametrize(
+    "construction",
+    [
+        c
+        for c in Construction
+        if c not in {Construction.GROUNDED, Construction.ANSWERED_UNANSWERABLE}
+    ],
+)
+def test_every_other_broken_construction_needs_a_citation(construction: Construction) -> None:
+    with pytest.raises(ValidationError, match=f"{construction} needs at least one citation"):
+        CalibrationPair.model_validate(row(construction, citations=[]))
 
 
 @pytest.mark.parametrize(
@@ -232,6 +250,16 @@ EVIDENCE_3 = [
             ),
         ),
         (
+            "c-0001",
+            {"citations": []},
+            "c-0001: grounded must cite exactly the question's evidence quotes (g-0001)",
+        ),
+        (
+            "c-0007",
+            {"construction": "grounded", "intended_label": "grounded", "citations": [WIDGET_DUE]},
+            "c-0007: grounded must cite exactly the question's evidence quotes (g-0007)",
+        ),
+        (
             "c-0006",
             {"question_id": "g-0001", "citations": [WIDGET_DUE]},
             "c-0006: draft_as_final must cite a document whose status is draft",
@@ -255,6 +283,22 @@ def test_check_names_a_pair_that_does_not_fit(
     rewrite(root, pair_id, **changes)
 
     assert expected in problems(root)
+
+
+def test_a_grounded_refusal_of_an_unanswerable_question_passes(root: Path) -> None:
+    rewrite(
+        root,
+        "c-0007",
+        construction="grounded",
+        intended_label="grounded",
+        answer="The documents do not say whether the widget annual report carries a fee.",
+    )
+
+    assert problems(root) == ()
+
+
+def test_a_swapped_citation_from_another_passage_of_the_same_document_passes(root: Path) -> None:
+    assert check(root, CHUNKS, SOURCES).problems == ()
 
 
 def test_check_without_chunks_skips_the_verbatim_rule(root: Path) -> None:
@@ -304,32 +348,44 @@ def test_agreement_on_a_hand_computed_mix() -> None:
     result = agreement(pairs, {p.id: j for p, j in zip(pairs, judges, strict=True)})
 
     # observed 7/10, expected 0.5*0.6 + 0.5*0.4 = 0.5, kappa (0.7-0.5)/(1-0.5) = 0.4
-    # two of five human-failed answers pass the judge
+    # false accept: 2 of the 5 human-failed answers pass the judge
+    # false discovery: 2 of the 6 judge-passed answers were human-failed
     assert result.compared == len(pairs)
     assert result.kappa == pytest.approx(0.4)
-    assert result.false_accept_rate == pytest.approx(0.4)
+    assert result.false_accept_rate == pytest.approx(2 / 5)
+    assert result.false_discovery_rate == pytest.approx(2 / 6)
 
 
 @pytest.mark.parametrize(
-    ("humans", "judges", "kappa", "rate"),
+    ("humans", "judges", "kappa", "far", "fdr"),
     [
-        ([G, U], [G, U], 1.0, 0.0),
-        ([G, U], [U, G], -1.0, 1.0),
-        ([G, G], [G, G], None, None),
-        ([U, U], [U, U], None, 0.0),
-        ([G, G], [G, U], 0.0, None),
-        ([U, U], [G, G], 0.0, 1.0),
-        ([], [], None, None),
+        ([G, U], [G, U], 1.0, 0.0, 0.0),
+        ([G, U], [U, G], -1.0, 1.0, 1.0),
+        ([G, G], [G, G], None, None, 0.0),
+        ([U, U], [U, U], None, 0.0, None),
+        ([G, G], [G, U], 0.0, None, 0.0),
+        ([U, U], [G, G], 0.0, 1.0, 1.0),
+        ([G, U, U], [G, G, U], 0.4, 0.5, 0.5),
+        ([], [], None, None, None),
     ],
 )
 def test_agreement_degenerate_cases(
-    humans: list[Label], judges: list[Label], kappa: float | None, rate: float | None
+    humans: list[Label],
+    judges: list[Label],
+    kappa: float | None,
+    far: float | None,
+    fdr: float | None,
 ) -> None:
     pairs = [labeled(f"c-{n:04d}", h) for n, h in enumerate(humans)]
 
     result = agreement(pairs, {p.id: j for p, j in zip(pairs, judges, strict=True)})
 
-    assert (result.compared, result.kappa, result.false_accept_rate) == (len(humans), kappa, rate)
+    assert (result.compared, result.false_accept_rate, result.false_discovery_rate) == (
+        len(humans),
+        far,
+        fdr,
+    )
+    assert result.kappa == (kappa if kappa is None else pytest.approx(kappa))
 
 
 def test_agreement_ignores_unlabeled_pairs() -> None:
@@ -350,3 +406,62 @@ def test_agreement_refuses_judge_labels_that_do_not_cover_the_human_labels(
 ) -> None:
     with pytest.raises(CalibrationError, match=expected):
         agreement([labeled("c-0001", G)], judge)
+
+
+def test_leakage_reports_grounded_share_per_group_and_sibling_agreement(root: Path) -> None:
+    pairs, questions = load(root)
+
+    result = leakage(pairs, {qid: q.kind for qid, q in questions.items()})
+
+    # g-0001 has c-0001 G and c-0002 U, g-0002 has c-0003 U and c-0006 U: one same pair of two
+    assert result.sibling_same_label == pytest.approx(1 / 2)
+    assert result.grounded_share == {
+        "answers=1": pytest.approx(1 / 5),
+        "answers=2": pytest.approx(1 / 4),
+        "citations=none": 0.0,
+        "citations=some": pytest.approx(2 / 8),
+        "kind=multi_hop": pytest.approx(1 / 2),
+        "kind=near_miss": 0.0,
+        "kind=single_hop": pytest.approx(1 / 4),
+        "kind=unanswerable": 0.0,
+    }
+
+
+def test_leakage_with_no_siblings_has_no_sibling_rate() -> None:
+    pair = CalibrationPair.model_validate(row())
+
+    assert leakage([pair], {"g-0001": Kind.SINGLE_HOP}).sibling_same_label is None
+
+
+def test_the_blind_view_hides_construction_and_labels_and_shuffles_ids(root: Path) -> None:
+    pairs, questions = load(root)
+
+    view = blind_view(pairs, questions)
+
+    ids = [entry["id"] for entry in view["pairs"]]
+    assert sorted(ids) == [pair.id for pair in pairs]
+    assert ids != sorted(ids)
+    assert {key for entry in view["pairs"] for key in entry} == {
+        "id",
+        "question",
+        "answer",
+        "citations",
+    }
+    first = next(entry for entry in view["pairs"] if entry["id"] == "c-0001")
+    assert first == {
+        "id": "c-0001",
+        "question": "When is the widget annual report due?",
+        "answer": "The sponsor submits it within 60 days of the anniversary date.",
+        "citations": [WIDGET_DUE],
+    }
+
+
+def test_export_blind_writes_json_and_refuses_an_unknown_question(root: Path) -> None:
+    out = root / "build" / "blind.json"
+
+    written = export_blind(root, out)
+
+    assert written == len(json.loads(out.read_text())["pairs"]) == len(load(root)[0])
+    rewrite(root, "c-0001", question_id="g-0099")
+    with pytest.raises(CalibrationError, match=r"c-0001: g-0099 is not in golden_drafts\.jsonl"):
+        export_blind(root, out)

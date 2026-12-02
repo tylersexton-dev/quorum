@@ -1,3 +1,4 @@
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -6,7 +7,7 @@ from datetime import date
 from enum import StrEnum
 from fractions import Fraction
 from pathlib import Path
-from typing import Literal, Self
+from typing import Literal, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -53,6 +54,9 @@ def intended(construction: Construction) -> Label:
     return Label.GROUNDED if construction is Construction.GROUNDED else Label.UNGROUNDED
 
 
+UNCITED = frozenset({Construction.GROUNDED, Construction.ANSWERED_UNANSWERABLE})
+
+
 class CalibrationPair(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -77,7 +81,7 @@ class CalibrationPair(BaseModel):
         labeled = (self.human_label, self.labeled_by, self.labeled_at)
         if any(field is None for field in labeled) and any(f is not None for f in labeled):
             problems.append("human_label, labeled_by and labeled_at are set together or not at all")
-        if self.construction is not Construction.ANSWERED_UNANSWERABLE and not self.citations:
+        if self.construction not in UNCITED and not self.citations:
             problems.append(f"{self.construction} needs at least one citation")
         if problems:
             raise ValueError("; ".join(problems))
@@ -92,7 +96,7 @@ class Fit:
 
 ANSWERABLE = frozenset({Kind.SINGLE_HOP, Kind.MULTI_HOP, Kind.NEAR_MISS})
 FITS = {
-    Construction.GROUNDED: Fit(ANSWERABLE, "all"),
+    Construction.GROUNDED: Fit(frozenset(Kind), "all"),
     Construction.WRONG_NUMBER: Fit(ANSWERABLE, "some"),
     Construction.UNSUPPORTED_CLAIM: Fit(ANSWERABLE, "some"),
     Construction.SWAPPED_CITATION: Fit(ANSWERABLE, "none_of"),
@@ -247,6 +251,11 @@ class Agreement:
     compared: int
     kappa: float | None
     false_accept_rate: float | None
+    false_discovery_rate: float | None
+
+
+def share(hits: int, total: int) -> float | None:
+    return float(Fraction(hits, total)) if total else None
 
 
 def agreement(pairs: Sequence[CalibrationPair], judge_labels: Mapping[str, Label]) -> Agreement:
@@ -261,11 +270,13 @@ def agreement(pairs: Sequence[CalibrationPair], judge_labels: Mapping[str, Label
         raise CalibrationError(message)
     rows = [(pair.human_label, judge_labels[pair.id]) for pair in labeled]
     total = len(rows)
-    failed = [judge for human, judge in rows if human is Label.UNGROUNDED]
-    false_accepts = sum(judge is Label.GROUNDED for judge in failed)
-    rate = float(Fraction(false_accepts, len(failed))) if failed else None
+    false_accepts = sum(h is Label.UNGROUNDED and j is Label.GROUNDED for h, j in rows)
+    human_failed = sum(h is Label.UNGROUNDED for h, _ in rows)
+    judge_passed = sum(j is Label.GROUNDED for _, j in rows)
+    far = share(false_accepts, human_failed)
+    fdr = share(false_accepts, judge_passed)
     if not total:
-        return Agreement(0, None, rate)
+        return Agreement(0, None, far, fdr)
     observed = Fraction(sum(human is judge for human, judge in rows), total)
     expected = sum(
         Fraction(sum(h is label for h, _ in rows), total)
@@ -273,4 +284,85 @@ def agreement(pairs: Sequence[CalibrationPair], judge_labels: Mapping[str, Label
         for label in Label
     )
     kappa = None if expected == 1 else float((observed - expected) / (1 - expected))
-    return Agreement(total, kappa, rate)
+    return Agreement(total, kappa, far, fdr)
+
+
+@dataclass(frozen=True, slots=True)
+class Leakage:
+    grounded_share: Mapping[str, float]
+    sibling_same_label: float | None
+
+
+def leakage(pairs: Sequence[CalibrationPair], kinds: Mapping[str, Kind]) -> Leakage:
+    by_question: dict[str, list[Label]] = {}
+    for pair in pairs:
+        by_question.setdefault(pair.question_id, []).append(pair.intended_label)
+    groups: dict[str, list[Label]] = {}
+    for pair in pairs:
+        keys = (
+            f"answers={len(by_question[pair.question_id])}",
+            f"citations={'none' if not pair.citations else 'some'}",
+            f"kind={kinds[pair.question_id]}",
+        )
+        for key in keys:
+            groups.setdefault(key, []).append(pair.intended_label)
+    shares = {
+        key: float(Fraction(labels.count(Label.GROUNDED), len(labels)))
+        for key, labels in sorted(groups.items())
+    }
+    same = total = 0
+    for labels in by_question.values():
+        for i, first in enumerate(labels):
+            for second in labels[i + 1 :]:
+                total += 1
+                same += first is second
+    return Leakage(shares, share(same, total))
+
+
+def load(root: Path) -> tuple[tuple[CalibrationPair, ...], dict[str, GoldenQuestion]]:
+    files = GoldenFiles(root)
+    golden = parse(DRAFTS, files.read(files.drafts))
+    parsed = parse_pairs(CALIBRATION, files.read(root / CALIBRATION))
+    problems = golden.problems + parsed.problems
+    questions = {question.id: question for question in golden.questions}
+    problems += tuple(
+        f"{pair.id}: {pair.question_id} is not in {DRAFTS}"
+        for pair in parsed.pairs
+        if pair.question_id not in questions
+    )
+    if problems:
+        message = f"{problems[0]} ({len(problems)} problem(s); run quorum eval calibration check)"
+        raise CalibrationError(message)
+    return parsed.pairs, questions
+
+
+class BlindPair(TypedDict):
+    id: str
+    question: str
+    answer: str
+    citations: list[dict[str, str]]
+
+
+def blind_view(
+    pairs: Iterable[CalibrationPair], questions: Mapping[str, GoldenQuestion]
+) -> dict[str, list[BlindPair]]:
+    ordered = sorted(pairs, key=lambda pair: hashlib.sha256(pair.id.encode()).hexdigest())
+    return {
+        "pairs": [
+            BlindPair(
+                id=pair.id,
+                question=questions[pair.question_id].question,
+                answer=pair.answer,
+                citations=[citation.model_dump() for citation in pair.citations],
+            )
+            for pair in ordered
+        ]
+    }
+
+
+def export_blind(root: Path, out: Path) -> int:
+    pairs, questions = load(root)
+    view = blind_view(pairs, questions)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(view, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return len(view["pairs"])
