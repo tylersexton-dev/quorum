@@ -13,7 +13,7 @@ import psycopg
 from quorum import __version__, db
 from quorum.config import load_chunk_settings, load_model_settings, load_settings
 from quorum.errors import QuorumError
-from quorum.evals import golden
+from quorum.evals import adversarial, golden
 from quorum.evals.retrieval import write_report
 from quorum.evals.run import Dataset, Models, Provenance, run_eval
 from quorum.rag.chunk import ChunkPolicy
@@ -116,6 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--commit", default=UNKNOWN_COMMIT, help="short sha to put in the report"
     )
     add_golden(evaluations)
+    add_adversarial(evaluations)
     models = commands.add_parser("models", help="fetch or lock the local model weights")
     actions = models.add_subparsers(dest="action", required=True)
     for action, help_text in (
@@ -164,6 +165,15 @@ def add_golden(evaluations: "argparse._SubParsersAction[argparse.ArgumentParser]
         action.add_argument(
             "--refreeze", action="store_true", help="allow the frozen test set to change"
         )
+
+
+def add_adversarial(evaluations: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    parser = evaluations.add_parser("adversarial", help="validate the adversarial set offline")
+    actions = parser.add_subparsers(dest="adversarial", required=True)
+    check = actions.add_parser(
+        "check", help="parse every case, check the probe targets and screen the poisoned documents"
+    )
+    check.add_argument("--data", type=Path, default=adversarial.DEFAULT_ROOT)
 
 
 def say(line: str, stream: TextIO | None = None) -> None:
@@ -278,9 +288,22 @@ def run_golden(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_adversarial(args: argparse.Namespace) -> int:
+    report = adversarial.check(args.data)
+    for problem in report.problems:
+        say(f"adversarial: {problem}", sys.stderr)
+    if report.problems:
+        say(f"adversarial: {len(report.problems)} problem(s)", sys.stderr)
+        return 1
+    say(report.summary())
+    return 0
+
+
 def run_evaluation(args: argparse.Namespace, services: Services) -> int:
     if args.evaluation == "golden":
         return run_golden(args)
+    if args.evaluation == "adversarial":
+        return run_adversarial(args)
     return run_eval_retrieval(args, services)
 
 

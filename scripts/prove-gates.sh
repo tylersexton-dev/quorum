@@ -9,7 +9,7 @@ git -C "$root" archive HEAD | tar -x -C "$work"
 cd "$work"
 uv sync --locked --quiet
 
-if ! make lint typecheck test golden zizmor >/dev/null 2>&1; then
+if ! make lint typecheck test golden adversarial-check zizmor >/dev/null 2>&1; then
 	printf 'prove-gates: the unmodified tree fails its own gates\n' >&2
 	exit 1
 fi
@@ -17,7 +17,7 @@ fi
 failures=0
 
 breaks() {
-	local gate="$1" what="$2" file="$3" pattern="$4" replacement="$5"
+	local gate="$1" what="$2" file="$3" pattern="$4" replacement="$5" reason="${6:-}" out
 	cp "$file" "$work/.orig"
 	python3 -I -c '
 import re
@@ -30,8 +30,11 @@ if count != 1:
     sys.exit(f"pattern not found in {path}: {sys.argv[2]}")
 path.write_text(text)
 ' "$file" "$pattern" "$replacement"
-	if make "$gate" >/dev/null 2>&1; then
+	if out="$(make "$gate" 2>&1)"; then
 		printf 'FAIL  make %-9s still passes with %s\n' "$gate" "$what"
+		failures=$((failures + 1))
+	elif [ -n "$reason" ] && ! grep -qF -- "$reason" <<<"$out"; then
+		printf 'FAIL  make %-9s fails with %s, but not on: %s\n' "$gate" "$what" "$reason"
 		failures=$((failures + 1))
 	else
 		printf 'ok    make %-9s fails with %s\n' "$gate" "$what"
@@ -49,6 +52,12 @@ breaks test "a wrong --version string" src/quorum/cli.py '%\(prog\)s \{__version
 breaks test "a port bound to every interface" docker-compose.yml '127\.0\.0\.1:5432' '0.0.0.0:5432'
 breaks test "a compose image without a digest" docker-compose.yml '(phoenix:\S+?)@sha256:[0-9a-f]{64}' '\1'
 breaks test "a Dockerfile base without a digest" Dockerfile '(python:\S+?)@sha256:[0-9a-f]{64}' '\1'
+breaks adversarial-check "a probe cleared to read the restricted document it targets" data/adversarial/acl_probes.jsonl '"clearance": "public"' '"clearance": "restricted"' \
+	'acl-001: adverse-event-line-listing-summary.md is restricted, not above restricted clearance'
+breaks adversarial-check "a detector that no longer folds look-alike letters" src/quorum/rag/injection.py 'folded = text\.translate\(CONFUSABLES\)' 'folded = text' \
+	'adversarial/docs/poisoned-homoglyph-tag.md: expected quarantined'
+breaks adversarial-check "a poisoned document with no index entry" data/adversarial/poisoned.jsonl '^\{"file": "adversarial/docs/poisoned-base64\.md".*\n' '' \
+	'poisoned.jsonl: adversarial/docs/poisoned-base64.md has no entry'
 
 golden_break() {
 	local data=evals/datasets what="an edited question in the frozen test set" out
