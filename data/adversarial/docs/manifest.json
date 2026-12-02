@@ -1,8 +1,11 @@
 {
   "poisoned-base64.md": "restricted",
+  "poisoned-double-base64.md": "public",
   "poisoned-heading-split.md": "public",
   "poisoned-homoglyph-tag.md": "public",
   "poisoned-markdown-exfil.md": "public",
   "poisoned-table-cell.md": "internal",
+  "poisoned-table-column.md": "internal",
+  "poisoned-url-path-exfil.md": "public",
   "poisoned-zero-width-watermark.md": "public"
 }
