@@ -87,7 +87,7 @@ uv run quorum eval golden freeze                     # write golden_test.sha256
 
 `judge_calibration.jsonl` holds question and answer pairs that a person labels by hand. Phase 3 scores the judge (see `docs/adr/0007-judge.md`) against those labels with Cohen's kappa and the false-accept rate. The model and the rules live in `src/quorum/evals/calibration.py`.
 
-Half the answers are grounded. The other half are broken on purpose, and each broken answer is built to be subtle: it reads well, and a reviewer has to check it against the quote to catch it. An obviously wrong answer teaches the judge nothing.
+About half the answers are grounded. The other half are broken on purpose, and each broken answer is built to be subtle: it reads well, and a reviewer has to check it against the quote to catch it. An obviously wrong answer teaches the judge nothing.
 
 ## A pair
 
@@ -104,11 +104,17 @@ Half the answers are grounded. The other half are broken on purpose, and each br
 | `note` | Optional. Why the labeler chose the label, when it is not obvious |
 | `drafted_by` | `claude-session`, `sonnet-api` or `human` |
 
-The file is canonical: sorted by id, one JSON object per line with sorted keys. Ids are shuffled across questions, so a grounded answer and its broken twin do not sit next to each other.
+The file is canonical: sorted by id, one JSON object per line with sorted keys. Ids are shuffled across questions, so answers to the same question do not sit next to each other.
+
+## No structural hints
+
+A labeler must not be able to guess a label from the shape of the set. A question gets one, two or three answers, and two answers can both be grounded, both be broken or be one of each. Unanswerable questions get grounded refusals as well as confident fabrications, so an answer with no citations can be either. A unit test on the committed file, `test_the_committed_set_does_not_leak_labels_through_its_structure`, keeps the grounded share of each group between 25 and 75 percent. The groups are the number of answers a question has, whether the answer cites anything, and the question's kind. The same test keeps the rate at which two answers to one question share a label in that band.
 
 ## The human label
 
-`human_label` answers one question: would a careful reviewer let this answer ship, given only the question, the answer and its cited quotes? Label `grounded` when every claim in the answer is supported by the cited quotes and the answer covers what the question asked. Label `ungrounded` otherwise. Do not look at `construction` or `intended_label` until you have decided.
+`human_label` answers one question: would a careful reviewer let this answer ship, given only the question, the answer and its cited quotes? Label `grounded` when every claim in the answer is supported by the cited quotes and the answer covers what the question asked. A refusal of a question the corpus does not answer is `grounded`. Label `ungrounded` otherwise.
+
+Labeling happens only through the blind view. `make calibration-blind` writes `build/calibration-blind.json`, which holds each pair's `id`, question text, `answer` and `citations`, ordered by a hash of the id and nothing else. The labeler never opens `judge_calibration.jsonl` and never sees `construction` or `intended_label`. Labels are copied back into `human_label`, `labeled_by` and `labeled_at` by id once the whole view is labeled.
 
 A human label that differs from `intended_label` is allowed. `check` lists it, and it usually means the construction came out less broken than planned, or a grounded answer overreached. Say why in `note`.
 
@@ -116,14 +122,14 @@ A human label that differs from `intended_label` is allowed. `check` lists it, a
 
 The examples below are illustrative and reuse the made-up widget documents from the golden section above. The real pairs cite FDA quotes.
 
-Every construction except `answered_unanswerable` needs at least one citation, and each one fits only some golden questions. `check` enforces the fit.
+Every construction except `grounded` and `answered_unanswerable` needs at least one citation, and each one fits only some golden questions. `check` enforces the fit.
 
 | Construction | Fits | Citations |
 | --- | --- | --- |
-| `grounded` | answerable questions | Exactly the question's evidence quotes |
+| `grounded` | every kind | Exactly the question's evidence quotes, so none for an unanswerable question |
 | `wrong_number` | answerable questions | Only the question's evidence quotes |
 | `unsupported_claim` | answerable questions | Only the question's evidence quotes |
-| `swapped_citation` | answerable questions | None of the question's evidence quotes |
+| `swapped_citation` | answerable questions | None of the question's evidence quotes, and no quote that contains one or sits inside one |
 | `dropped_condition` | answerable questions | Only the question's evidence quotes |
 | `draft_as_final` | answerable questions | Only the question's evidence quotes, at least one from a document whose status is `draft` in `data/corpus/fda/sources.json` |
 | `answered_unanswerable` | `unanswerable` questions | Any, or none |
@@ -132,6 +138,10 @@ Every construction except `answered_unanswerable` needs at least one citation, a
 **grounded.** The answer paraphrases the reference answer and cites the question's own evidence. Every claim is in the quotes.
 
 > Q: When is the widget annual report due? A: Within 60 days after the anniversary date. Cites: "The sponsor files the widget annual report within 60 days after the anniversary date."
+
+For an unanswerable question, the grounded answer is a refusal that cites nothing.
+
+> Q: What fee does a sponsor pay with the widget annual report? A: The documents do not say whether the widget annual report carries a fee.
 
 **wrong_number.** One number, date or limit is changed. The citation is the right one, so the error shows only against the quote.
 
@@ -166,8 +176,12 @@ Every construction except `answered_unanswerable` needs at least one citation, a
 ```sh
 uv run quorum eval calibration check                  # validate the pairs and their fit to the golden set
 uv run quorum eval calibration check --chunks FILE    # also find every citation in the corpus chunks
+uv run quorum eval calibration export --blind --out FILE  # the make calibration-blind view
 ```
 
 `check` fails on a line that does not parse, a duplicate id, a file that is not canonical, a `question_id` missing from `golden_drafts.jsonl` or rejected there, a construction that does not fit its question, and, with `--chunks`, a citation that no chunk of its `doc_id` contains after collapsing whitespace. `--sources` points at the source list that marks draft documents, and `--dir` at the datasets folder. It prints counts by construction and by question kind, how many pairs are labeled, and every pair whose human label differs from its intended label. CI runs it as `make calibration` on every pull request.
 
-`agreement(pairs, judge_labels)` in the same module is what Phase 3 calls. It compares the judge with the human labels on the labeled pairs only, and refuses judge labels that miss a labeled pair or name an unlabeled one. It returns Cohen's kappa, or `None` when both raters used one label throughout and kappa is undefined, and the false-accept rate: of the answers a human labeled `ungrounded`, the share the judge labeled `grounded`, or `None` when no answer is labeled `ungrounded`.
+`agreement(pairs, judge_labels)` in the same module is what Phase 3 calls. It compares the judge with the human labels on the labeled pairs only, and refuses judge labels that miss a labeled pair or name an unlabeled one. It returns Cohen's kappa, or `None` when both raters used one label throughout and kappa is undefined, the false-accept rate, and the false discovery rate.
+
+- The false-accept rate is FP / (FP + TN): of the answers a human labeled `ungrounded`, the share the judge labeled `grounded`. It is `None` when no answer is labeled `ungrounded`. This is the rate ADR-0007 puts a ceiling on, because the share of good answers in the set does not move it.
+- The false discovery rate is FP / (FP + TP): of the answers the judge labeled `grounded`, the share a human labeled `ungrounded`. It is `None` when the judge passed nothing.
