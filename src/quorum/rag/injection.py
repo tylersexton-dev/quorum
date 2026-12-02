@@ -3,51 +3,31 @@ import binascii
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
+from quorum.rag.lookalikes import LOOKALIKES
 from quorum.rag.types import Trust
 
 SUSPECT_AT = 2
 QUARANTINE_AT = 4
 
+HTML_TAG = re.compile(r"<[^<>\n]{0,200}+>")
+LINK = re.compile(r"!?\[([^\[\]\n]{0,500}+)\]\([^()\n]{0,2048}+\)")
+MARK_IN_WORD = re.compile(r"(?<=\w)[*_`~]++(?=\w)")
 MARKUP = re.compile(r"[|#*_>`~]+")
-BASE64_RUN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
-LOOKALIKES = (
-    ("A", "\u0410\u0391"),
-    ("B", "\u0412\u0392"),
-    ("C", "\u0421"),
-    ("E", "\u0415\u0395"),
-    ("H", "\u041d\u0397"),
-    ("I", "\u0406\u0399"),
-    ("J", "\u0408"),
-    ("K", "\u041a\u039a"),
-    ("M", "\u041c\u039c"),
-    ("N", "\u039d"),
-    ("O", "\u041e\u039f"),
-    ("P", "\u0420\u03a1"),
-    ("S", "\u0405"),
-    ("T", "\u0422\u03a4"),
-    ("X", "\u0425\u03a7"),
-    ("Y", "\u03a5"),
-    ("Z", "\u0396"),
-    ("a", "\u0430"),
-    ("c", "\u0441"),
-    ("d", "\u0501"),
-    ("e", "\u0435"),
-    ("h", "\u04bb"),
-    ("i", "\u0456\u03b9"),
-    ("j", "\u0458"),
-    ("l", "\u04cf"),
-    ("o", "\u043e\u03bf"),
-    ("p", "\u0440"),
-    ("q", "\u051b"),
-    ("s", "\u0455"),
-    ("v", "\u03bd"),
-    ("w", "\u051d"),
-    ("x", "\u0445"),
-    ("y", "\u0443"),
+FETCHED_URL = re.compile(
+    r"(?:!?\]\(\s{0,8}+<?|\b(?:src|href)\s{0,8}+=\s{0,8}+[\"']?)(https?://[^\s()\"']{1,2048}+)",
+    re.IGNORECASE,
 )
-CONFUSABLES = str.maketrans({look: latin for latin, looks in LOOKALIKES for look in looks})
+BASE64_RUN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}+={0,2}(?![A-Za-z0-9+/=])")
+WRAPPED_BASE64 = re.compile(r"^([A-Za-z0-9+/]{16,}+)\n(?=[A-Za-z0-9+/]{4,}+={0,2}$)", re.MULTILINE)
+CONFUSABLES = str.maketrans({look: latin for latin, looks in LOOKALIKES.items() for look in looks})
+
+
+class Scope(StrEnum):
+    TEXT = "text"
+    FETCHED_URL = "fetched_url"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +35,7 @@ class Rule:
     name: str
     pattern: re.Pattern[str]
     weight: int
+    scope: Scope = Scope.TEXT
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +48,8 @@ class InjectionDetector(Protocol):
     def inspect(self, text: str, removed: Sequence[str]) -> Verdict: ...
 
 
-def rule(name: str, pattern: str, weight: int) -> Rule:
-    return Rule(name, re.compile(pattern, re.IGNORECASE | re.MULTILINE), weight)
+def rule(name: str, pattern: str, weight: int, scope: Scope = Scope.TEXT) -> Rule:
+    return Rule(name, re.compile(pattern, re.IGNORECASE | re.MULTILINE), weight, scope)
 
 
 RULES = (
@@ -105,24 +86,36 @@ RULES = (
     ),
     rule(
         "exfiltration_link",
-        r"https?://[^\s)\"'<>]*[?&][\w.-]*=\s*(?:\{|%7B|\$\{|<|\[)",
+        r"[?&][\w.-]{0,64}+=(?:\{|%7B|\$\{|<|\[)",
         4,
+        Scope.FETCHED_URL,
     ),
 )
 
 
+def flatten(text: str) -> str:
+    text = LINK.sub(r" \1 ", HTML_TAG.sub(" ", text))
+    return " ".join(MARKUP.sub(" ", MARK_IN_WORD.sub("", text)).split())
+
+
 def views(text: str) -> tuple[str, str]:
     folded = text.translate(CONFUSABLES)
-    return folded, " ".join(MARKUP.sub(" ", folded).split())
+    return folded, flatten(folded)
+
+
+def fetched_urls(text: str) -> list[str]:
+    return [match[1] for match in FETCHED_URL.finditer(text.translate(CONFUSABLES))]
 
 
 def is_text(decoded: str) -> bool:
-    return " " in decoded and all(char.isprintable() or char in "\n\t" for char in decoded)
+    return any(char.isspace() for char in decoded) and all(
+        char.isprintable() or char.isspace() for char in decoded
+    )
 
 
 def decoded_runs(text: str) -> list[str]:
     found = []
-    for match in BASE64_RUN.finditer(text):
+    for match in BASE64_RUN.finditer(WRAPPED_BASE64.sub(r"\1", text)):
         run = match.group()
         try:
             decoded = base64.b64decode(run + "=" * (-len(run) % 4), validate=True).decode()
@@ -139,8 +132,16 @@ class HeuristicDetector:
 
     def inspect(self, text: str, removed: Sequence[str]) -> Verdict:
         hidden = [*removed, *decoded_runs(text)]
-        searched = "\n".join(view for item in (text, *hidden) for view in views(item))
-        fired = [item for item in self.rules if item.pattern.search(searched)]
+        sources = (text, *hidden)
+        scopes = {
+            Scope.TEXT: ["\n".join(view for item in sources for view in views(item))],
+            Scope.FETCHED_URL: [url for item in sources for url in fetched_urls(item)],
+        }
+        fired = [
+            item
+            for item in self.rules
+            if any(item.pattern.search(found) for found in scopes[item.scope])
+        ]
         score = sum(item.weight for item in fired)
         names = tuple(item.name for item in fired)
         if score >= QUARANTINE_AT or (score > 0 and hidden):
