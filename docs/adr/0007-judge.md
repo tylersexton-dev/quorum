@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-30
+- Amended: 2026-12-01, see [Amendments](#amendments)
 - Deciders: Tyler Sexton
 
 ## Context
@@ -17,7 +18,7 @@ The `judge` node runs in two steps:
 
 `revise` sends the draft back to the synthesizer once, with the judge's notes. `reject` returns a refusal with reasons. Sonnet 5.5 plans and synthesizes, so the judge runs on a different and stronger model than the generator.
 
-The judge is calibrated against hand-labeled question and answer pairs, including answers broken on purpose. The calibration suite reports Cohen's kappa against the human labels and the false-accept rate, which is the share of answers the judge passed that a human failed.
+The judge is calibrated against hand-labeled question and answer pairs, including answers broken on purpose. The calibration suite reports Cohen's kappa against the human labels and the false-accept rate. The false-accept rate is FP / (FP + TN): of the answers a human labeled ungrounded, the share the judge labeled grounded. Here FP counts answers a human failed and the judge passed, and TN counts answers both failed. The suite also reports the false discovery rate, FP / (FP + TP), the share of the answers the judge passed that a human failed, where TP counts answers both passed.
 
 ## Options considered
 
@@ -40,3 +41,7 @@ Opus costs more per call than Sonnet. The judge runs once per draft and at most 
 ## Revisit when
 
 - The false-accept rate goes over its ceiling.
+
+## Amendments
+
+**2026-12-01.** The false-accept rate is now defined as FP / (FP + TN). The first version read "the share of answers the judge passed that a human failed", which is FP / (FP + TP), the false discovery rate. The ceiling uses FP / (FP + TN) because its denominator is the set of bad answers alone. The share of good answers in the calibration set, or in production traffic, does not move it. The false discovery rate moves with that share, so a set with fewer good answers would look worse with the same judge. `agreement` in `src/quorum/evals/calibration.py` returns both, and only the false-accept rate gets the ceiling.
