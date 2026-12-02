@@ -2,6 +2,7 @@ import os
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -9,7 +10,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from support.compose import compose_postgres_image
 from support.embedders import HashEmbedder
-from support.fixtures import FIXTURES
+from support.fixtures import ADVERSARIAL_DOCS, FIXTURES
 from testcontainers.community.postgres import PostgresContainer
 
 from quorum import db
@@ -59,11 +60,24 @@ def migrated_database_url(scratch_database_url: str) -> str:
     return scratch_database_url
 
 
-@pytest.fixture(scope="session")
-def fixtures_database_url(server_url: str) -> Iterator[str]:
-    with temporary_database(server_url) as url, psycopg.connect(url) as conn:
+@contextmanager
+def ingested(server: str, *roots: Path) -> Iterator[str]:
+    with temporary_database(server) as url, psycopg.connect(url) as conn:
         db.migrate(conn)
         conn.commit()
         pipeline = Pipeline(HashEmbedder(), HeuristicDetector(), ChunkPolicy(512, 64))
-        ingest_directory(conn, FIXTURES, AccessLevel.RESTRICTED, pipeline)
+        for root in roots:
+            ingest_directory(conn, root, AccessLevel.RESTRICTED, pipeline)
+        yield url
+
+
+@pytest.fixture(scope="session")
+def fixtures_database_url(server_url: str) -> Iterator[str]:
+    with ingested(server_url, FIXTURES) as url:
+        yield url
+
+
+@pytest.fixture(scope="session")
+def adversarial_database_url(server_url: str) -> Iterator[str]:
+    with ingested(server_url, FIXTURES, ADVERSARIAL_DOCS) as url:
         yield url

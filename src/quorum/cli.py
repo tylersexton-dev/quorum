@@ -1,7 +1,8 @@
 import argparse
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from fractions import Fraction
@@ -13,7 +14,7 @@ import psycopg
 from quorum import __version__, db
 from quorum.config import load_chunk_settings, load_model_settings, load_settings
 from quorum.errors import QuorumError
-from quorum.evals import golden
+from quorum.evals import adversarial, calibration, golden
 from quorum.evals.retrieval import write_report
 from quorum.evals.run import Dataset, Models, Provenance, run_eval
 from quorum.rag.chunk import ChunkPolicy
@@ -116,6 +117,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--commit", default=UNKNOWN_COMMIT, help="short sha to put in the report"
     )
     add_golden(evaluations)
+    add_adversarial(evaluations)
+    add_calibration(evaluations)
     models = commands.add_parser("models", help="fetch or lock the local model weights")
     actions = models.add_subparsers(dest="action", required=True)
     for action, help_text in (
@@ -164,6 +167,37 @@ def add_golden(evaluations: "argparse._SubParsersAction[argparse.ArgumentParser]
         action.add_argument(
             "--refreeze", action="store_true", help="allow the frozen test set to change"
         )
+
+
+def add_adversarial(evaluations: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    parser = evaluations.add_parser("adversarial", help="validate the adversarial set offline")
+    actions = parser.add_subparsers(dest="adversarial", required=True)
+    check = actions.add_parser(
+        "check", help="parse every case, check the probe targets and screen the poisoned documents"
+    )
+    check.add_argument("--data", type=Path, default=adversarial.DEFAULT_ROOT)
+
+
+def add_calibration(evaluations: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    parser = evaluations.add_parser("calibration", help="validate the judge calibration set")
+    actions = parser.add_subparsers(dest="calibration", required=True)
+    check = actions.add_parser(
+        "check", help="validate judge_calibration.jsonl against the golden set"
+    )
+    check.add_argument("--chunks", type=Path, help="chunks JSONL to find every citation in")
+    check.add_argument("--dir", type=Path, default=golden.DEFAULT_DIR)
+    check.add_argument("--sources", type=Path, default=DEFAULT_SOURCES)
+    export = actions.add_parser(
+        "export", help="write the blind labeling view: question, answer and citations only"
+    )
+    export.add_argument(
+        "--blind",
+        action="store_true",
+        required=True,
+        help="leave out construction, intended_label and every label field",
+    )
+    export.add_argument("--out", type=Path, required=True, help="JSON file to write")
+    export.add_argument("--dir", type=Path, default=golden.DEFAULT_DIR)
 
 
 def say(line: str, stream: TextIO | None = None) -> None:
@@ -278,9 +312,58 @@ def run_golden(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_adversarial(args: argparse.Namespace) -> int:
+    report = adversarial.check(args.data)
+    for problem in report.problems:
+        say(f"adversarial: {problem}", sys.stderr)
+    if report.problems:
+        say(f"adversarial: {len(report.problems)} problem(s)", sys.stderr)
+        return 1
+    say(report.summary())
+    return 0
+
+
+def counts[T: str](counter: Mapping[T, int], order: Iterable[T]) -> str:
+    return ", ".join(f"{name} {counter[name]}" for name in order)
+
+
+def run_calibration(args: argparse.Namespace) -> int:
+    if args.calibration == "export":
+        written = calibration.export_blind(args.dir, args.out)
+        say(f"calibration: wrote {written} pairs to {args.out}, blind")
+        return 0
+    report = calibration.check(args.dir, args.chunks, args.sources)
+    for problem in report.problems:
+        say(f"calibration: {problem}", sys.stderr)
+    if report.problems:
+        say(f"calibration: {len(report.problems)} problem(s)", sys.stderr)
+        return 1
+    pairs = report.pairs
+    intended = Counter(pair.intended_label for pair in pairs)
+    say(
+        f"calibration: ok, {len(pairs)} pairs ({intended[calibration.Label.GROUNDED]} grounded, "
+        f"{intended[calibration.Label.UNGROUNDED]} ungrounded by construction), "
+        f"{report.labeled} labeled, {len(pairs) - report.labeled} unlabeled, "
+        f"{len(report.disagreements)} disagreement(s)"
+    )
+    constructions = counts(report.by_construction(), calibration.Construction)
+    say(f"calibration: by construction: {constructions}")
+    say(f"calibration: by kind: {counts(report.by_kind(), golden.Kind)}")
+    for pair in report.disagreements:
+        say(
+            f"calibration: {pair.id} is {pair.construction}, intended {pair.intended_label}, "
+            f"labeled {pair.human_label} by {pair.labeled_by}"
+        )
+    return 0
+
+
 def run_evaluation(args: argparse.Namespace, services: Services) -> int:
     if args.evaluation == "golden":
         return run_golden(args)
+    if args.evaluation == "adversarial":
+        return run_adversarial(args)
+    if args.evaluation == "calibration":
+        return run_calibration(args)
     return run_eval_retrieval(args, services)
 
 

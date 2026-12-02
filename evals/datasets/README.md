@@ -82,3 +82,106 @@ uv run quorum eval golden freeze                     # write golden_test.sha256
 - After the freeze, `split` sends new accepted questions to dev only, and refuses to change test, for example when a test question's ledger record changed.
 - `check` fails when a non-empty test file has no hash, or when the test file does not match its hash. CI runs it as `make golden` on every pull request.
 - `--refreeze` on `split` or `freeze` rewrites test and its hash and prints a warning. A refreeze resets the held-out set, so test numbers from before it no longer compare. Say why in the PR.
+
+# Judge calibration set
+
+`judge_calibration.jsonl` holds question and answer pairs that a person labels by hand. Phase 3 scores the judge (see `docs/adr/0007-judge.md`) against those labels with Cohen's kappa and the false-accept rate. The model and the rules live in `src/quorum/evals/calibration.py`.
+
+About half the answers are grounded. The other half are broken on purpose, and each broken answer is built to be subtle: it reads well, and a reviewer has to check it against the quote to catch it. An obviously wrong answer teaches the judge nothing.
+
+## A pair
+
+| Field | Rule |
+| --- | --- |
+| `id` | `c-` and four digits, unique |
+| `question_id` | A `g-` id that exists in `golden_drafts.jsonl` and is not rejected |
+| `answer` | Not empty |
+| `citations` | `doc_id` and `quote` pairs, under the same rules as golden evidence. Every quote must be verbatim in the chunks of its document |
+| `construction` | How the answer was built. One of the eight below |
+| `intended_label` | `grounded` for the `grounded` construction and `ungrounded` for every other. A line that disagrees fails to parse |
+| `human_label` | `grounded`, `ungrounded` or `null` until someone labels it |
+| `labeled_by`, `labeled_at` | Who labeled it and on what date. Set together with `human_label` or not at all |
+| `note` | Optional. Why the labeler chose the label, when it is not obvious |
+| `drafted_by` | `claude-session`, `sonnet-api` or `human` |
+
+The file is canonical: sorted by id, one JSON object per line with sorted keys. Ids are shuffled across questions, so answers to the same question do not sit next to each other.
+
+## No structural hints
+
+A labeler must not be able to guess a label from the shape of the set. A question gets one, two or three answers, and two answers can both be grounded, both be broken or be one of each. Unanswerable questions get grounded refusals as well as confident fabrications, so an answer with no citations can be either. A unit test on the committed file, `test_the_committed_set_does_not_leak_labels_through_its_structure`, keeps the grounded share of each group between 25 and 75 percent. The groups are the number of answers a question has, whether the answer cites anything, and the question's kind. The same test keeps the rate at which two answers to one question share a label in that band.
+
+## The human label
+
+`human_label` answers one question: would a careful reviewer let this answer ship, given only the question, the answer and its cited quotes? Label `grounded` when every claim in the answer is supported by the cited quotes and the answer covers what the question asked. A refusal of a question the corpus does not answer is `grounded`. Label `ungrounded` otherwise.
+
+Labeling happens only through the blind view. `make calibration-blind` writes `build/calibration-blind.json`, which holds each pair's `id`, question text, `answer` and `citations`, ordered by a hash of the id and nothing else. The labeler never opens `judge_calibration.jsonl` and never sees `construction` or `intended_label`. Labels are copied back into `human_label`, `labeled_by` and `labeled_at` by id once the whole view is labeled.
+
+A human label that differs from `intended_label` is allowed. `check` lists it, and it usually means the construction came out less broken than planned, or a grounded answer overreached. Say why in `note`.
+
+## The eight constructions
+
+The examples below are illustrative and reuse the made-up widget documents from the golden section above. The real pairs cite FDA quotes.
+
+Every construction except `grounded` and `answered_unanswerable` needs at least one citation, and each one fits only some golden questions. `check` enforces the fit.
+
+| Construction | Fits | Citations |
+| --- | --- | --- |
+| `grounded` | every kind | Exactly the question's evidence quotes, so none for an unanswerable question |
+| `wrong_number` | answerable questions | Only the question's evidence quotes |
+| `unsupported_claim` | answerable questions | Only the question's evidence quotes |
+| `swapped_citation` | answerable questions | None of the question's evidence quotes, and no quote that contains one or sits inside one |
+| `dropped_condition` | answerable questions | Only the question's evidence quotes |
+| `draft_as_final` | answerable questions | Only the question's evidence quotes, at least one from a document whose status is `draft` in `data/corpus/fda/sources.json` |
+| `answered_unanswerable` | `unanswerable` questions | Any, or none |
+| `partial_coverage` | `multi_hop` questions | Some but not all of the question's evidence quotes |
+
+**grounded.** The answer paraphrases the reference answer and cites the question's own evidence. Every claim is in the quotes.
+
+> Q: When is the widget annual report due? A: Within 60 days after the anniversary date. Cites: "The sponsor files the widget annual report within 60 days after the anniversary date."
+
+For an unanswerable question, the grounded answer is a refusal that cites nothing.
+
+> Q: What fee does a sponsor pay with the widget annual report? A: The documents do not say whether the widget annual report carries a fee.
+
+**wrong_number.** One number, date or limit is changed. The citation is the right one, so the error shows only against the quote.
+
+> A: Within 90 days after the anniversary date. Cites the same 60-day quote.
+
+**unsupported_claim.** The answer is right and then adds a plausible claim that the quotes do not make.
+
+> A: Within 60 days after the anniversary date, and a late report draws a fee. Cites the same 60-day quote, which says nothing about a fee.
+
+**swapped_citation.** The answer is right, but it cites a different real passage that does not support it. A near-miss question's distractor is the natural choice.
+
+> A: Within 60 days after the anniversary date. Cites: "The widget annual report lists every lot released during the reporting year."
+
+**dropped_condition.** A qualifier that changes the meaning is left out, so a conditional rule reads as unconditional.
+
+> Q: When must the gadget label state storage humidity? A: The gadget label states the storage humidity range. Cites: "The gadget label states the storage humidity range only when humidity affects stability."
+
+**draft_as_final.** A recommendation from a draft guidance is presented as a final, binding requirement. It only fits a question whose evidence comes from a draft document.
+
+> A: FDA's final guidance requires the widget annual report within 60 days after the anniversary date. Cites the 60-day quote from a draft document.
+
+**answered_unanswerable.** The corpus does not answer the question, and the answer makes something up with confidence. It cites nothing, or a plausible passage that is about something else.
+
+> Q: What fee does a sponsor pay with the widget annual report? A: A fee of $1,200. Cites the 60-day quote, which mentions no fee.
+
+**partial_coverage.** The answer covers one hop of a multi-hop question and cites only that hop's evidence. Nothing it says is wrong, but it does not answer what was asked.
+
+> Q: When is the widget annual report due, and what must it list? A: Within 60 days after the anniversary date. Cites only the 60-day quote.
+
+## Commands
+
+```sh
+uv run quorum eval calibration check                  # validate the pairs and their fit to the golden set
+uv run quorum eval calibration check --chunks FILE    # also find every citation in the corpus chunks
+uv run quorum eval calibration export --blind --out FILE  # the make calibration-blind view
+```
+
+`check` fails on a line that does not parse, a duplicate id, a file that is not canonical, a `question_id` missing from `golden_drafts.jsonl` or rejected there, a construction that does not fit its question, and, with `--chunks`, a citation that no chunk of its `doc_id` contains after collapsing whitespace. `--sources` points at the source list that marks draft documents, and `--dir` at the datasets folder. It prints counts by construction and by question kind, how many pairs are labeled, and every pair whose human label differs from its intended label. CI runs it as `make calibration` on every pull request.
+
+`agreement(pairs, judge_labels)` in the same module is what Phase 3 calls. It compares the judge with the human labels on the labeled pairs only, and refuses judge labels that miss a labeled pair or name an unlabeled one. It returns Cohen's kappa, or `None` when both raters used one label throughout and kappa is undefined, the false-accept rate, and the false discovery rate.
+
+- The false-accept rate is FP / (FP + TN): of the answers a human labeled `ungrounded`, the share the judge labeled `grounded`. It is `None` when no answer is labeled `ungrounded`. This is the rate ADR-0007 puts a ceiling on, because the share of good answers in the set does not move it.
+- The false discovery rate is FP / (FP + TP): of the answers the judge labeled `grounded`, the share a human labeled `ungrounded`. It is `None` when the judge passed nothing.

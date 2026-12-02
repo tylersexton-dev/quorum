@@ -269,6 +269,15 @@ def chunk_texts(name: str, data: bytes) -> tuple[dict[str, list[str]], list[str]
     return texts, problems
 
 
+def missing_quote(evidence: Evidence, texts: dict[str, list[str]], name: str) -> str | None:
+    chunks = texts.get(evidence.doc_id)
+    if not chunks:
+        return f"cites {evidence.doc_id}, which has no chunks in {name}"
+    if not any(evidence.quote in chunk for chunk in chunks):
+        return f"is not in any chunk of {evidence.doc_id}"
+    return None
+
+
 def quote_problems(
     questions: Iterable[GoldenQuestion], texts: dict[str, list[str]], name: str
 ) -> list[str]:
@@ -278,13 +287,9 @@ def quote_problems(
         if question.distractor is not None:
             quotes.append(("distractor", question.distractor))
         for label, evidence in quotes:
-            chunks = texts.get(evidence.doc_id)
-            if not chunks:
-                problems.append(
-                    f"{question.id}: {label} cites {evidence.doc_id}, which has no chunks in {name}"
-                )
-            elif not any(evidence.quote in chunk for chunk in chunks):
-                problems.append(f"{question.id}: {label} is not in any chunk of {evidence.doc_id}")
+            problem = missing_quote(evidence, texts, name)
+            if problem is not None:
+                problems.append(f"{question.id}: {label} {problem}")
     return problems
 
 

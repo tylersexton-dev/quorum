@@ -38,7 +38,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version-file: .tool-versions
-      - run: make test golden prove
+      - run: make test golden calibration prove
 
   integration:
     runs-on: ubuntu-24.04
@@ -54,7 +54,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version-file: .tool-versions
-      - run: make integration
+      - run: make integration adversarial
 
   security:
     runs-on: ubuntu-24.04
