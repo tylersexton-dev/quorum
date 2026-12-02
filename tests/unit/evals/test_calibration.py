@@ -202,7 +202,34 @@ EVIDENCE_3 = [
         (
             "c-0004",
             {"citations": EVIDENCE_3},
-            "c-0004: swapped_citation must not cite any of the question's evidence quotes (g-0006)",
+            (
+                "c-0004: swapped_citation must not cite any of the question's evidence quotes, "
+                "or a quote inside one (g-0006)"
+            ),
+        ),
+        (
+            "c-0004",
+            {
+                "citations": [
+                    {"doc_id": "fda-1001", "quote": "the annual report lists every widget lot"}
+                ]
+            },
+            (
+                "c-0004: swapped_citation must not cite any of the question's evidence quotes, "
+                "or a quote inside one (g-0006)"
+            ),
+        ),
+        (
+            "c-0004",
+            {
+                "citations": [
+                    {"doc_id": "fda-1001", "quote": f"anniversary date. {EVIDENCE_3[0]['quote']}"}
+                ]
+            },
+            (
+                "c-0004: swapped_citation must not cite any of the question's evidence quotes, "
+                "or a quote inside one (g-0006)"
+            ),
         ),
         (
             "c-0006",

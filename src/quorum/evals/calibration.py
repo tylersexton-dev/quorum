@@ -105,8 +105,12 @@ CITATION_RULES = {
     "all": "must cite exactly the question's evidence quotes",
     "some": "must cite only the question's own evidence quotes",
     "strict_subset": "must cite some but not all of the question's evidence quotes",
-    "none_of": "must not cite any of the question's evidence quotes",
+    "none_of": "must not cite any of the question's evidence quotes, or a quote inside one",
 }
+
+
+def overlaps(a: Evidence, b: Evidence) -> bool:
+    return a.doc_id == b.doc_id and (a.quote in b.quote or b.quote in a.quote)
 
 
 def citations_fit(rule: str, cited: frozenset[Evidence], evidence: frozenset[Evidence]) -> bool:
@@ -114,7 +118,7 @@ def citations_fit(rule: str, cited: frozenset[Evidence], evidence: frozenset[Evi
         "all": cited == evidence,
         "some": cited <= evidence,
         "strict_subset": cited < evidence,
-        "none_of": not cited & evidence,
+        "none_of": not any(overlaps(c, e) for c in cited for e in evidence),
     }
     return checks.get(rule, True)
 
