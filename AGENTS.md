@@ -13,6 +13,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `make test` | Runs unit tests with coverage, failing under 90 percent |
 | `make golden` | Runs `quorum eval golden check` on `evals/datasets/` with `--chunks data/corpus/fda/chunks.jsonl`, offline. Fails on an invalid question, a quote that is not in the chunks it cites, a dev or test question that is not accepted or differs from the ledger, or a test file that does not match `golden_test.sha256` |
 | `make calibration` | Runs `quorum eval calibration check` on `evals/datasets/judge_calibration.jsonl` with `--chunks data/corpus/fda/chunks.jsonl`, offline. Fails on an invalid pair, a pair whose construction does not fit its golden question, or a citation that is not in the chunks it cites |
+| `make calibration-blind` | Writes `build/calibration-blind.json` with `quorum eval calibration export --blind`: each pair's id, question, answer and citations in shuffled order, and nothing else. Labelers work only from this file |
 | `make adversarial-check` | Runs `quorum eval adversarial check` on `data/adversarial/`, offline. Fails on an invalid or duplicate case, a probe target that is not a clean fixture above the probe's clearance, a poisoned index that does not match the files on disk, or a poisoned document the detector does not screen as its row expects |
 | `make adversarial` | Runs `adversarial-check`, then the adversarial suite in `tests/integration/test_adversarial.py` against Postgres. It needs what `make integration` needs |
 | `make prove` | Breaks each local gate on a copy of HEAD and fails if a break gets through |
@@ -44,6 +45,7 @@ Rules for coding agents in this repository, in Cursor and Claude Code. The desig
 | `uv run quorum eval golden freeze` | Writes `golden_test.sha256` from a non-empty test file. Refuses to replace one without `--refreeze` |
 | `uv run quorum eval adversarial check` | Validates the adversarial set and screens its poisoned documents. `--data` defaults to `data` |
 | `uv run quorum eval calibration check` | Validates the judge calibration pairs against the golden drafts and the draft or final status in `data/corpus/fda/sources.json`, and prints counts, labeled totals and disagreements with the intended labels. `--chunks FILE` also finds every citation in the chunks JSONL. `--dir` and `--sources` are optional |
+| `uv run quorum eval calibration export --blind --out FILE` | Writes the blind labeling view as JSON, `{"pairs": [...]}` with `id`, `question`, `answer` and `citations`, ordered by a hash of the id. `--dir` is optional |
 | `uv run quorum models lock`, `uv run quorum models fetch` | Writes `models.lock.json`, or downloads the locked model revisions into `QUORUM_MODEL_DIR` and checks every hash. Neither runs in a sandbox that cannot reach Hugging Face |
 
 ## Rules

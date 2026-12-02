@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import pytest
 from quorum.cli import main
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
+USAGE_ERROR = 2
 
 
 @pytest.fixture
@@ -72,3 +74,22 @@ def test_check_lists_every_problem_on_stderr_and_exits_1(
         "calibration: c-0001: citation 1 is not in any chunk of fda-1001",
         "calibration: 3 problem(s)",
     ]
+
+
+def test_export_blind_writes_the_view_and_says_so(
+    args: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "blind.json"
+
+    code = main(["eval", "calibration", "export", "--blind", "--out", str(out), *args[3:5]])
+
+    assert code == 0
+    assert capsys.readouterr().out == f"calibration: wrote 9 pairs to {out}, blind\n"
+    assert [entry["id"] for entry in json.loads(out.read_text())["pairs"]].count("c-0009") == 1
+
+
+def test_export_needs_the_blind_flag(args: list[str], tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["eval", "calibration", "export", "--out", str(tmp_path / "x.json"), *args[3:5]])
+
+    assert exit_info.value.code == USAGE_ERROR

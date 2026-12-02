@@ -187,6 +187,17 @@ def add_calibration(evaluations: "argparse._SubParsersAction[argparse.ArgumentPa
     check.add_argument("--chunks", type=Path, help="chunks JSONL to find every citation in")
     check.add_argument("--dir", type=Path, default=golden.DEFAULT_DIR)
     check.add_argument("--sources", type=Path, default=DEFAULT_SOURCES)
+    export = actions.add_parser(
+        "export", help="write the blind labeling view: question, answer and citations only"
+    )
+    export.add_argument(
+        "--blind",
+        action="store_true",
+        required=True,
+        help="leave out construction, intended_label and every label field",
+    )
+    export.add_argument("--out", type=Path, required=True, help="JSON file to write")
+    export.add_argument("--dir", type=Path, default=golden.DEFAULT_DIR)
 
 
 def say(line: str, stream: TextIO | None = None) -> None:
@@ -317,6 +328,10 @@ def counts[T: str](counter: Mapping[T, int], order: Iterable[T]) -> str:
 
 
 def run_calibration(args: argparse.Namespace) -> int:
+    if args.calibration == "export":
+        written = calibration.export_blind(args.dir, args.out)
+        say(f"calibration: wrote {written} pairs to {args.out}, blind")
+        return 0
     report = calibration.check(args.dir, args.chunks, args.sources)
     for problem in report.problems:
         say(f"calibration: {problem}", sys.stderr)

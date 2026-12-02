@@ -14,7 +14,7 @@ CORPUS_SUMMARY ?= build/corpus-summary.md
 CORPUS_COMMITTED := data/corpus/fda/chunks.jsonl
 GOLDEN_CHUNKS ?= $(CORPUS_COMMITTED)
 
-.PHONY: help setup lint format typecheck test golden calibration adversarial-check adversarial integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock corpus-lock corpus-fetch corpus-export corpus-verify
+.PHONY: help setup lint format typecheck test golden calibration calibration-blind adversarial-check adversarial integration audit zizmor images semgrep gitleaks security build scan prove ci up down eval eval-lock corpus-lock corpus-fetch corpus-export corpus-verify
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -42,6 +42,10 @@ golden: ## Check the golden set files, the frozen test hash and every quote agai
 
 calibration: ## Check the judge calibration pairs against the golden set and every citation against the committed chunks, offline
 	$(RUN) quorum eval calibration check --chunks $(GOLDEN_CHUNKS)
+
+calibration-blind: ## Write build/calibration-blind.json, the only view a labeler sees: question, answer and citations
+	@mkdir -p build
+	$(RUN) quorum eval calibration export --blind --out build/calibration-blind.json
 
 
 adversarial-check: ## Check the adversarial set offline: parse every case, check probe targets, screen poisoned documents
