@@ -465,3 +465,25 @@ def test_export_blind_writes_json_and_refuses_an_unknown_question(root: Path) ->
     rewrite(root, "c-0001", question_id="g-0099")
     with pytest.raises(CalibrationError, match=r"c-0001: g-0099 is not in golden_drafts\.jsonl"):
         export_blind(root, out)
+
+
+LEAK_FLOOR, LEAK_CEILING = 0.25, 0.75
+COMMITTED = Path(__file__).parents[3] / "evals" / "datasets"
+
+
+def test_the_committed_set_does_not_leak_labels_through_its_structure() -> None:
+    pairs, questions = load(COMMITTED)
+
+    result = leakage(pairs, {qid: q.kind for qid, q in questions.items()})
+
+    # a blind labeler sees how many answers a question has, whether an answer cites anything
+    # and, from the question, its kind; none of these may predict the label
+    leaks = {
+        group: share
+        for group, share in result.grounded_share.items()
+        if not LEAK_FLOOR <= share <= LEAK_CEILING
+    }
+    assert leaks == {}
+    # labeling one answer to a question must say little about its siblings
+    assert result.sibling_same_label is not None
+    assert LEAK_FLOOR <= result.sibling_same_label <= LEAK_CEILING
