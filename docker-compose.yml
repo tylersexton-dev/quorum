@@ -2,7 +2,7 @@ name: quorum
 
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     ports:
@@ -16,13 +16,13 @@ services:
       - postgres-data:/var/lib/postgresql
 
   phoenix:
-    image: arizephoenix/phoenix:version-22.1.0-nonroot@sha256:c72f6ca6d61b19d1f037c4e0830d030ef219d6ef31076a7d2b8b0adc191dcccd
+    image: arizephoenix/phoenix:version-23.2.0-nonroot@sha256:bf4f150601d086f6dd5610003611e84eb21b80994988ff323074e810fea7fe87
     ports:
       - 127.0.0.1:6006:6006
       - 127.0.0.1:4317:4317
 
   semgrep:
-    image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    image: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
     profiles: [tools]
     working_dir: /src
     volumes:
@@ -39,7 +39,7 @@ services:
       - --sarif-output=/out/semgrep.sarif
 
   grype:
-    image: anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+    image: anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
     profiles: [tools]
     volumes:
       - ./build:/scan
